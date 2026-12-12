@@ -172,13 +172,23 @@ def _timecode(t: float) -> str:
     return f"{m:02d}:{s:02d}.{f:02d}"
 
 
+# O coloană pe parametru (goală dacă efectul nu-l are): se sortează / filtrează în Excel, fără text „k=v;k=v”.
+CSV_PARAMS = [k for spec in PARAM_SPEC.values() for k in spec]
+CSV_HEADER = ["timecode_in", "timecode_out", "start_s", "end_s", "section", "group", "effect", "sync", "color",
+              "intensity", *CSV_PARAMS]
+
+
+def _num(v) -> str:
+    return f"{v:g}" if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)
+
+
 def cue_sheet_csv(show: dict) -> str:
     types = {s["id"]: s["type"] for s in show["sections"]}
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
-    w.writerow(["timecode_in", "timecode_out", "section", "group", "effect", "sync", "color", "intensity", "params"])
+    w.writerow(CSV_HEADER)
     for c in sorted(show["cues"], key=lambda c: (c["start"], c["group"])):
-        w.writerow([_timecode(c["start"]), _timecode(c["end"]), types.get(c["sectionId"], ""), c["group"],
-                    c["effect"], c["sync"], c["color"], f'{c["intensity"]:.2f}',
-                    ";".join(f"{k}={v}" for k, v in c["params"].items())])
+        w.writerow([_timecode(c["start"]), _timecode(c["end"]), f'{c["start"]:.3f}', f'{c["end"]:.3f}',
+                    types.get(c["sectionId"], ""), c["group"], c["effect"], c["sync"], c["color"],
+                    f'{c["intensity"]:.2f}', *(_num(c["params"][k]) if k in c["params"] else "" for k in CSV_PARAMS)])
     return buf.getvalue()

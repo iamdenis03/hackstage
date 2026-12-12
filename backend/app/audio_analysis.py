@@ -16,6 +16,7 @@ SR = 22050
 HOP = 512
 BPM_MIN, BPM_MAX = 75.0, 165.0   # fără bpm_hint, tempo-ul se aduce în plaja asta prin ×2 / ÷2
 MIN_BARS = 4                     # segmentele mai scurte se lipesc de vecin
+BUILD_BARS = 8                   # un build ține cel mult ultimele 8 măsuri dinaintea unui drop
 MAX_SECTIONS = 24                # limita din show-cues.schema.json
 
 
@@ -97,21 +98,39 @@ def heuristic_sections(downbeats: np.ndarray, energy: np.ndarray, duration: floa
     while len(segs) > MAX_SECTIONS:
         segs = _merge_short(segs, min_bars=min(s[1] - s[0] for s in segs) + 1)
 
-    out = []
+    labeled: list[list] = []  # [prima bară, ultima bară + 1, tip, nivel]
+    spare = MAX_SECTIONS - len(segs)  # fiecare build tăiat adaugă o secțiune
     for k, (a, b, lvl) in enumerate(segs):
         nxt = segs[k + 1][2] if k + 1 < len(segs) else None
         if lvl == "high":
-            kind = "drop"
+            labeled.append([a, b, "drop", lvl])
         elif k == 0:
-            kind = "intro"
+            labeled.append([a, b, "intro", lvl])
         elif k == len(segs) - 1:
-            kind = "outro"
+            labeled.append([a, b, "outro", lvl])
         elif lvl == "mid" and nxt == "high":
-            kind = "build"
+            # Build = doar ultimele BUILD_BARS măsuri dinaintea drop-ului; o parte calmă lungă (ex. vocea filtrată
+            # din mijlocul unei piese house) ar pulsa altfel pe fiecare beat minute întregi.
+            cut = b - BUILD_BARS
+            if cut - a >= MIN_BARS and spare > 0:
+                spare -= 1
+                labeled.append([a, cut, "breakdown", lvl])
+                labeled.append([cut, b, "build", lvl])
+            else:
+                labeled.append([a, b, "build", lvl])
         else:
-            kind = "breakdown"
-        out.append(_section(k, edges[a], edges[b], kind, lvl))
-    return out
+            labeled.append([a, b, "breakdown", lvl])
+
+    merged: list[list] = []  # breakdown low + breakdown mid vecine = o singură secțiune (nivelul celei mai lungi)
+    for seg in labeled:
+        prev = merged[-1] if merged else None
+        if prev and prev[2] == seg[2] == "breakdown":
+            if seg[1] - seg[0] > prev[1] - prev[0]:
+                prev[3] = seg[3]
+            prev[1] = seg[1]
+        else:
+            merged.append(seg)
+    return [_section(k, edges[a], edges[b], kind, lvl) for k, (a, b, kind, lvl) in enumerate(merged)]
 
 
 def _merge_short(segs: list[list], min_bars: int = MIN_BARS) -> list[list]:

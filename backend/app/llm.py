@@ -29,6 +29,10 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")  # nu suprascrie varia
 log = logging.getLogger("uvicorn.error")
 MAX_SIDE = 1568
 TIMEOUT_S = 20.0
+# Plafonul pe TOATĂ generarea de show (încercare + retry): fără el, cazul cel mai rău era 2 × 20 s.
+# Retry-ul pornește doar dacă mai rămân MIN_RETRY_S; timeout-ul lui = cât a mai rămas.
+TOTAL_S = float(os.environ.get("HS_LLM_TOTAL_S", "25"))
+MIN_RETRY_S = 6.0
 API_MEDIA = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "GIF": "image/gif"}
 
 # Protecții de cost. Peste limită → fallback pe reguli, fără apel la API.
@@ -128,12 +132,13 @@ def take_budget() -> None:
 
 
 def _call(client, model: str, messages: list[dict], system: str = CLASSIFY_SYSTEM,
-          max_tokens: int = 2048, usage: list | None = None) -> str:
+          max_tokens: int = 2048, usage: list | None = None, timeout: float = TIMEOUT_S) -> str:
     import anthropic
     take_budget()
     try:
         resp = client.beta.messages.create(
             model=model, max_tokens=max_tokens, system=system, messages=messages,
+            timeout=timeout,  # opțiune per request a SDK-ului (suprascrie timeout-ul clientului)
             output_config={"effort": "low"},  # clasificare simplă / plan scurt; încape în 20 s
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         )
@@ -281,9 +286,15 @@ def plan_show(analysis: dict, prompt: str, palette: dict, model: str, usage: lis
     client = _client()
     messages = [{"role": "user", "content": json.dumps(plan_input(analysis, prompt, palette), ensure_ascii=False)}]
     failure = None
+    deadline = time.monotonic() + TOTAL_S
     for attempt in (1, 2):
+        remaining = deadline - time.monotonic()
+        if attempt == 2 and remaining < MIN_RETRY_S:
+            log.warning("plan: fără retry, mai rămân %.1f s din %.0f", remaining, TOTAL_S)
+            raise failure
         try:
-            text = _call(client, model, messages, system=PLAN_SYSTEM, max_tokens=8192, usage=usage)
+            text = _call(client, model, messages, system=PLAN_SYSTEM, max_tokens=8192, usage=usage,
+                         timeout=max(1.0, min(TIMEOUT_S, remaining)))
         except LLMFailure as f:  # eroare de API / timeout: fără retry, direct fallback
             f.attempts = attempt
             raise

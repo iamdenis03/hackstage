@@ -148,8 +148,9 @@ def _generate_show(body: dict) -> dict:
         raise HTTPException(404, f"track necunoscut {track_id!r}: rulează întâi /api/analyze-track")
     cached = show_cache_path(track_id, prompt)
     if body.get("useCache", True) and cached.exists():
+        # showCues.generator.kind rămâne "llm" (cine a scris show-ul); meta.generator = "cache" (cum a fost servit).
+        # Latența originală a generării e în /api/generate-show/cached (meta nu are câmp pentru ea).
         resp = json.loads(cached.read_text(encoding="utf-8"))
-        resp["showCues"]["generator"]["kind"] = "cache"
         resp["meta"] = {**resp["meta"], "generator": "cache", "attempts": 0,
                         "latencyMs": int((time.perf_counter() - t0) * 1000)}
         return resp
@@ -170,13 +171,41 @@ def generate_show_cached(trackId: str) -> dict:
     if not re.fullmatch(r"[a-z0-9-]{1,64}", trackId):
         raise HTTPException(422, "trackId invalid")
     files = sorted((CACHE / trackId).glob("generate-show.response.*.json"), key=lambda p: p.stat().st_mtime)
-    prompts = []
+    items = []
     for f in files:
         try:
-            prompts.append(json.loads(f.read_text(encoding="utf-8"))["showCues"]["generator"]["prompt"])
+            doc = json.loads(f.read_text(encoding="utf-8"))
+            items.append({"prompt": doc["showCues"]["generator"]["prompt"], "latencyMs": doc["meta"]["latencyMs"],
+                          "model": doc["meta"].get("model")})
         except (ValueError, KeyError):
             log.warning("cache generate-show ilizibil: %s", f)
-    return {"trackId": trackId, "prompts": prompts}
+    # items: latența și modelul generării AI originale, ca panoul să spună „generat de AI în X s, redat din cache”.
+    return {"trackId": trackId, "prompts": [i["prompt"] for i in items], "items": items}
+
+
+@app.get("/api/tracks/{track_id}/show")
+def track_show(track_id: str) -> dict:
+    """Melodie deja analizată (în cache), fără upload: show-ul din reguli + URL-ul audio din /media.
+    Pentru încărcarea demo-ului din URL (?track=<id>)."""
+    if not re.fullmatch(r"[a-z0-9-]{1,64}", track_id):
+        raise HTTPException(422, "trackId invalid")
+    cached = CACHE / track_id / "analysis.json"
+    audio = next((MEDIA / f"{track_id}{ext}" for ext in AUDIO_EXT if (MEDIA / f"{track_id}{ext}").exists()), None)
+    if not cached.exists() or audio is None:
+        raise HTTPException(404, f"track {track_id!r} lipsește din cache sau din media: urcă-l o dată din panou")
+    return {"showCues": rules_show(json.loads(cached.read_text(encoding="utf-8"))), "audioPath": f"/media/{audio.name}"}
+
+
+@app.get("/api/scenes/{scene_id}")
+def scene_get(scene_id: str) -> dict:
+    """Scenă clasificată deja (în cache), fără upload. Pentru ?scene=<id>."""
+    if not re.fullmatch(r"[a-z0-9-]{1,64}", scene_id):
+        raise HTTPException(422, "sceneId invalid")
+    cached = CACHE / "scenes" / f"scene-config.{scene_id}.json"
+    if not cached.exists():
+        raise HTTPException(404, f"scena {scene_id!r} nu e în cache: urc-o o dată din panou")
+    return {"sceneConfig": json.loads(cached.read_text(encoding="utf-8")), "meta": {"generator": "cache", "attempts": 0,
+                                                                                   "latencyMs": 0}}
 
 
 @app.get("/api/tracks/{track_id}/cuesheet.csv")

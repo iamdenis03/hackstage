@@ -1,9 +1,12 @@
 // Cue sheet CSV din show-ul CURENT (cel care rulează în scenă, inclusiv cel generat de AI).
 // Același format ca backend `show_plan.cue_sheet_csv` (endpoint-ul acela folosește mereu show-ul din reguli):
-// timecode_in,timecode_out,section,group,effect,sync,color,intensity,params  — timecode mm:ss.ff la 30 fps.
+// timecode_in,timecode_out,start_s,end_s,section,group,effect,sync,color,intensity + o coloană pe parametru
+// (goală dacă efectul nu-l are) — timecode mm:ss.ff la 30 fps. Ordinea parametrilor = PARAM_SPEC din show_plan.py.
 
 export const CUESHEET_FPS = 30;
-const HEADER = ['timecode_in', 'timecode_out', 'section', 'group', 'effect', 'sync', 'color', 'intensity', 'params'];
+const PARAMS = ['decay', 'rateHz', 'range', 'phaseSpread', 'speed', 'transitionBeats'];
+const HEADER = ['timecode_in', 'timecode_out', 'start_s', 'end_s', 'section', 'group', 'effect', 'sync', 'color',
+  'intensity', ...PARAMS];
 
 export function timecode(t) {
   const frames = Math.round(t * CUESHEET_FPS);
@@ -21,8 +24,8 @@ function field(v) {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-// Valorile booleene ca în Python (True/False), restul ca text.
-const paramValue = (v) => (v === true ? 'True' : v === false ? 'False' : String(v));
+// Ca `f"{v:g}"` din Python pentru numere (8.0 → 8), restul ca text.
+const paramValue = (v) => (v === undefined ? '' : String(v));
 
 export function cueSheetCsv(show) {
   const types = Object.fromEntries((show.sections ?? []).map((s) => [s.id, s.type]));
@@ -31,9 +34,9 @@ export function cueSheetCsv(show) {
   const rows = [HEADER];
   for (const c of cues) {
     rows.push([
-      timecode(c.start), timecode(c.end), types[c.sectionId] ?? '', c.group, c.effect, c.sync, c.color,
-      Number(c.intensity).toFixed(2),
-      Object.entries(c.params ?? {}).map(([k, v]) => `${k}=${paramValue(v)}`).join(';'),
+      timecode(c.start), timecode(c.end), Number(c.start).toFixed(3), Number(c.end).toFixed(3),
+      types[c.sectionId] ?? '', c.group, c.effect, c.sync, c.color, Number(c.intensity).toFixed(2),
+      ...PARAMS.map((k) => paramValue(c.params?.[k])),
     ]);
   }
   return rows.map((r) => r.map(field).join(',')).join('\n') + '\n';

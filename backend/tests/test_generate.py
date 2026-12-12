@@ -112,7 +112,7 @@ def test_endpoint_cache_second_time(api, fake, synthetic_analysis):
     first = api.post("/api/generate-show", json=body("  Techno ROȘU ")).json()
     second = api.post("/api/generate-show", json=body("techno roșu")).json()
     assert first["meta"]["generator"] == "llm" and second["meta"]["generator"] == "cache"
-    assert second["meta"]["attempts"] == 0 and second["showCues"]["generator"]["kind"] == "cache"
+    assert second["meta"]["attempts"] == 0 and second["showCues"]["generator"]["kind"] == "llm"
     assert second["showCues"]["cues"] == first["showCues"]["cues"] and second["plan"] == first["plan"]
     for resp in (first, second):
         assert contracts.errors("generate-show.response", resp) == []
@@ -153,3 +153,40 @@ def test_cached_lists_prompts(api, fake, synthetic_analysis):
     assert r.status_code == 200 and sorted(r.json()["prompts"]) == ["Techno întunecat", "pop pastel"]
     assert api.get("/api/generate-show/cached", params={"trackId": "altul"}).json()["prompts"] == []
     assert api.get("/api/generate-show/cached", params={"trackId": "Bad Id"}).status_code == 422
+
+
+def test_no_retry_past_total_budget(synthetic_analysis, fake, monkeypatch):
+    monkeypatch.setattr(llm, "TOTAL_S", 0.0)  # bugetul total e consumat după prima încercare
+    client = fake("nu e json", json.dumps(good_plan(synthetic_analysis)))
+    _, show, meta = llm.generate_show(synthetic_analysis, "techno")
+    assert meta["generator"] == "rules" and meta["attempts"] == 1 and meta["fallbackReason"] == "invalid_json"
+    assert len(client.calls) == 1 and contracts.errors("show-cues", show) == []
+
+
+def test_attempt_timeout_capped(synthetic_analysis, fake):
+    client = fake(json.dumps(good_plan(synthetic_analysis)))
+    llm.generate_show(synthetic_analysis, "techno")
+    assert 1.0 <= client.calls[0]["timeout"] <= llm.TIMEOUT_S
+
+
+def test_cached_items_keep_ai_latency(api, fake, synthetic_analysis):
+    fake(json.dumps(good_plan(synthetic_analysis)))
+    first = api.post("/api/generate-show", json=body("pop pastel")).json()
+    items = api.get("/api/generate-show/cached", params={"trackId": "test-124"}).json()["items"]
+    assert items == [{"prompt": "pop pastel", "latencyMs": first["meta"]["latencyMs"], "model": first["meta"]["model"]}]
+
+
+def test_track_show_and_scene_from_cache(api, monkeypatch, tmp_path):
+    media = tmp_path / "media"
+    media.mkdir()
+    monkeypatch.setattr(main, "MEDIA", media)
+    assert api.get("/api/tracks/test-124/show").status_code == 404  # analiză da, audio nu
+    (media / "test-124.wav").write_bytes(b"x")
+    r = api.get("/api/tracks/test-124/show").json()
+    assert r["audioPath"] == "/media/test-124.wav" and contracts.errors("show-cues", r["showCues"]) == []
+    assert r["showCues"]["generator"] == {"kind": "rules"}
+    assert api.get("/api/tracks/Bad Id/show").status_code == 422
+    assert api.get("/api/scenes/halo").status_code == 404
+    (main.CACHE / "scenes").mkdir()
+    (main.CACHE / "scenes" / "scene-config.halo.json").write_text(json.dumps({"sceneId": "halo"}), "utf-8")
+    assert api.get("/api/scenes/halo").json()["sceneConfig"] == {"sceneId": "halo"}

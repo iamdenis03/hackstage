@@ -298,7 +298,7 @@ Presupunere: 4 minute + 2–3 minute de întrebări. Dacă e 3 minute, tai slide
 | 3:40–4:00 | 5. Ce urmează | Teodor | Export spre console de lumini (DMX/Art-Net), fixtures reale din rider-ul tehnic, clipuri generate pentru ecrane. Încheiere: „Asta e scena din fața voastră. Show-ul de diseară l-am generat acum un minut.” |
 
 **Cele două prompturi opuse:**
-- A: `techno întunecat, roșu și negru, strobe agresiv pe drop, aproape întuneric la intro`
+- A: `techno întunecat, roșu și negru, impact maxim pe drop, aproape întuneric la intro`
 - B: `pop luminos, pastel roz și turcoaz, sweep-uri lente, fără strobe, cald și visător`
 
 **5 întrebări probabile:**

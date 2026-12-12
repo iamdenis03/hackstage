@@ -6,6 +6,8 @@
 // Secțiunea Export (D6): video (export/recorder.js) + captură PNG; cue sheet CSV din show-ul curent (D7).
 // Ascultă 'hs:error' {detail: {source: 'track' | 'scene' | 'show', message}} (emis de main.js) și îl afișează.
 // Se montează singur la import (`import './ui/panel.js'` în main.js).
+// Demo fără dialog de fișiere: ?track=<trackId>&scene=<sceneId> încarcă melodia și scena din cache-ul backend-ului.
+// Tasta U ascunde / arată panoul (pentru peretele LED).
 import { setUserOffsetMs, getUserOffsetMs, getTrackDuration } from '../engine/audioEngine.js';
 import { exportVideo, exportPng, cancelExport, pickMimeType, downloadBlob } from '../export/recorder.js';
 import { cueSheetCsv } from '../export/cuesheet.js';
@@ -13,11 +15,23 @@ import { cueSheetCsv } from '../export/cuesheet.js';
 const API = (import.meta.env.VITE_API_BASE || 'http://localhost:8000').replace(/\/+$/, '');
 const DEFAULT_SCENE_ID = 'halo-demo'; // sceneId-ul mock-ului; backend-ul cade pe paleta implicită dacă nu are scena
 const GENERATOR_LABEL = { llm: 'AI', rules: 'reguli', cache: 'cache' };
+const FALLBACK_TEXT = {
+  timeout: 'AI-ul n-a răspuns la timp', no_api_key: 'lipsește cheia API', llm_error: 'eroare API sau limită de apeluri',
+  invalid_json: 'răspuns AI invalid', schema_invalid: 'răspuns AI invalid',
+};
+// Backend-ul se oprește singur după ~25 s (HS_LLM_TOTAL_S) cu show din reguli; marja acoperă rețeaua.
+const GEN_TIMEOUT_MS = 35000;
 const OFFSET_KEY = 'hs:offsetMs';
 const clampOffset = (ms) => Math.max(-150, Math.min(150, Math.round(ms)));
 
 const DEFAULT_TRACK_ID = 'demo'; // public/demo.mp3, încărcat de main.js la primul Play
-const state = { trackId: null, sceneId: DEFAULT_SCENE_ID, busy: false, exporting: false, show: null };
+const state = {
+  trackId: null, sceneId: DEFAULT_SCENE_ID, busy: false, exporting: false, show: null,
+  rulesShow: null,       // show-ul din reguli al melodiei (butonul de comparație „fără AI”)
+  generating: false,     // cerere generate-show în curs (NU blochează butoanele din cache)
+  genSeq: 0, genAbort: null,
+  cachedInfo: new Map(), // prompt → {latencyMs, model} ale generării AI originale
+};
 
 const CSS = `
 #hs-panel { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 300px; z-index: 20; overflow-y: auto;
@@ -43,6 +57,10 @@ const CSS = `
 #hs-panel .hs-badge.llm { background: #5b3df5; color: #fff; }
 #hs-panel .hs-badge.rules { background: #8a6d1f; color: #fff; }
 #hs-panel .hs-badge.cache { background: #1f7a4d; color: #fff; }
+#hs-panel .hs-head { display: flex; justify-content: space-between; align-items: center; }
+#hs-panel .hs-head button { padding: 2px 8px; font-size: 12px; }
+#hs-panel button.hs-rules { border-style: dashed; }
+#hs-panel[hidden] { display: none; }
 `;
 
 function el(tag, attrs = {}, ...children) {
@@ -87,7 +105,7 @@ function mountPanel() {
   const photoStatus = el('div', { class: 'hs-status' });
   const trackInput = el('input', { type: 'file', accept: '.mp3,.wav,.ogg,.flac,audio/*' });
   const trackStatus = el('div', { class: 'hs-status' });
-  const promptBox = el('textarea', { maxlength: '300', placeholder: 'ex. techno întunecat, roșu, strobe pe drop' });
+  const promptBox = el('textarea', { maxlength: '300', placeholder: 'ex. techno întunecat, roșu și negru, impact maxim pe drop' });
   const promptCount = el('span', { class: 'hs-muted' }, '0/300');
   const generateBtn = el('button', { type: 'button' }, 'Generează');
   const genStatus = el('div', { class: 'hs-status' });
@@ -101,9 +119,10 @@ function mountPanel() {
   const pngBtn = el('button', { type: 'button' }, 'Captură PNG');
   const csvBtn = el('button', { type: 'button' }, 'Cue sheet CSV');
   const exportStatus = el('div', { class: 'hs-status' });
+  const hideBtn = el('button', { type: 'button', title: 'Ascunde panoul (tasta U)' }, 'Ascunde · U');
 
   const panel = el('aside', { id: 'hs-panel' },
-    el('h2', {}, 'Hackstage'),
+    el('div', { class: 'hs-head' }, el('h2', {}, 'Hackstage'), hideBtn),
     el('section', {}, el('label', {}, '1. Poza scenei'), photoInput, photoStatus),
     el('section', {}, el('label', {}, '2. Melodia'), trackInput, trackStatus),
     el('section', {},
@@ -125,25 +144,37 @@ function mountPanel() {
     node.classList.toggle('err', isError);
   }
 
-  function showGenerator(kind, meta = {}) {
-    badge.textContent = GENERATOR_LABEL[kind] ?? kind ?? '—';
-    badge.className = `hs-badge ${kind ?? ''}`;
+  // kind = meta.generator (cum a fost servit); show = showCues (showCues.generator.kind = cine l-a scris).
+  // Un show AI din cache apare ca „AI · din cache”, cu latența generării originale, nu ca „cache 20 ms”.
+  function showGenerator(kind, meta = {}, show = null) {
+    const fromCacheAi = kind === 'cache' && show?.generator?.kind === 'llm';
+    badge.textContent = fromCacheAi ? 'AI · din cache' : (GENERATOR_LABEL[kind] ?? kind ?? '—');
+    badge.className = `hs-badge ${fromCacheAi ? 'llm' : (kind ?? '')}`;
     const parts = [];
-    if (meta.latencyMs != null) parts.push(`${Math.round(meta.latencyMs)} ms`);
-    if (meta.attempts != null) parts.push(`încercări: ${meta.attempts}`);
-    if (meta.fallbackReason) parts.push(`fallback: ${meta.fallbackReason}`);
+    if (fromCacheAi) {
+      const orig = state.cachedInfo.get(show.generator.prompt);
+      if (orig?.latencyMs != null) parts.push(`generat de AI în ${(orig.latencyMs / 1000).toFixed(1)} s`);
+      if (orig?.model ?? meta.model) parts.push(orig?.model ?? meta.model);
+      if (meta.latencyMs != null) parts.push(`redat din cache în ${Math.round(meta.latencyMs)} ms`);
+    } else {
+      if (meta.latencyMs != null) parts.push(`${Math.round(meta.latencyMs)} ms`);
+      if (meta.model && kind === 'llm') parts.push(meta.model);
+      if (meta.attempts != null) parts.push(`încercări: ${meta.attempts}`);
+      if (meta.fallbackReason) parts.push(`fallback: ${FALLBACK_TEXT[meta.fallbackReason] ?? meta.fallbackReason}`);
+    }
     metaLine.textContent = parts.join(' · ');
   }
 
   function refreshButtons() {
     const canGenerate = !state.busy && !!state.trackId;
-    generateBtn.disabled = !canGenerate || !promptBox.value.trim();
+    generateBtn.disabled = !canGenerate || state.generating || !promptBox.value.trim();
+    // Prompturile salvate și „fără AI” rămân active și cât timp o generare live e în curs: o înlocuiesc.
     for (const b of cachedList.querySelectorAll('button')) b.disabled = !canGenerate;
     photoInput.disabled = state.exporting;
     trackInput.disabled = state.exporting || state.busy;
     // „melodie încărcată” = urcată din panou sau demo.mp3 deja decodat de main.js (după primul Play)
     const hasTrack = !!state.trackId || getTrackDuration() > 0;
-    exportBtn.disabled = state.exporting || state.busy || !hasTrack;
+    exportBtn.disabled = state.exporting || state.busy || state.generating || !hasTrack; // un show nou ar schimba exportul din mers
     cancelBtn.hidden = !state.exporting;
     csvBtn.disabled = !state.show;
   }
@@ -178,12 +209,7 @@ function mountPanel() {
     form.append('file', file);
     try {
       const showCues = await api('/api/analyze-track', { method: 'POST', body: form });
-      state.trackId = showCues.trackId;
-      emit('hs:track', { trackId: showCues.trackId, audioUrl: `${API}/media/${showCues.trackId}${ext}` });
-      emit('hs:show', showCues);
-      showGenerator('rules');
-      setStatus(trackStatus, `„${showCues.trackId}” · ${Math.round(showCues.bpm)} BPM · ${showCues.durationSec.toFixed(0)} s · ${showCues.sections.length} secțiuni`);
-      await loadCached();
+      await useTrack(showCues, `${API}/media/${showCues.trackId}${ext}`);
     } catch (err) {
       setStatus(trackStatus, err.message, true);
     } finally {
@@ -192,27 +218,68 @@ function mountPanel() {
     }
   });
 
+  // Melodie nouă (upload sau ?track=): show-ul din reguli devine și referința „fără AI”.
+  async function useTrack(showCues, audioUrl) {
+    supersedeGeneration();
+    state.trackId = showCues.trackId;
+    state.rulesShow = showCues;
+    emit('hs:track', { trackId: showCues.trackId, audioUrl });
+    emit('hs:show', showCues);
+    showGenerator('rules');
+    setStatus(trackStatus, `„${showCues.trackId}” · ${Math.round(showCues.bpm)} BPM · ${showCues.durationSec.toFixed(0)} s · ${showCues.sections.length} secțiuni`);
+    await loadCached();
+  }
+
   // --- 3. Prompt + Generează ---
+  // O singură generare contează: cea mai nouă. Una nouă (sau un prompt salvat, sau „fără AI”) o anulează pe cea veche;
+  // răspunsul întârziat al celei vechi se ignoră. Backend-ul poate termina totuși apelul (se plătește, nu se vede).
+  function supersedeGeneration() {
+    state.genSeq += 1;
+    state.genAbort?.abort();
+    state.genAbort = null;
+    state.generating = false;
+  }
+
   async function generate(prompt) {
     if (state.busy || !state.trackId) return;
-    state.busy = true;
+    supersedeGeneration();
+    const seq = state.genSeq;
+    const ctrl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, GEN_TIMEOUT_MS); // timeout de rețea, nu timing de show
+    state.genAbort = ctrl;
+    state.generating = true;
     refreshButtons();
-    setStatus(genStatus, 'se generează show-ul…');
+    setStatus(genStatus, state.cachedInfo.has(prompt) ? 'încarc show-ul salvat…' : 'AI-ul generează show-ul (5–25 s)…');
     try {
       const { showCues, meta } = await api('/api/generate-show', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ trackId: state.trackId, sceneId: state.sceneId, prompt }),
+        signal: ctrl.signal,
       });
+      if (seq !== state.genSeq) return; // între timp s-a cerut alt show
       emit('hs:show', showCues);
-      showGenerator(meta.generator, meta);
-      setStatus(genStatus, `show nou: ${showCues.cues.length} cue-uri`);
-      await loadCached();
+      showGenerator(meta.generator, meta, showCues);
+      if (meta.generator === 'rules') {
+        const why = FALLBACK_TEXT[meta.fallbackReason] ?? meta.fallbackReason ?? 'AI indisponibil';
+        setStatus(genStatus, `${why}: show GENERIC din reguli, promptul NU a fost aplicat`, true);
+      } else {
+        setStatus(genStatus, `show nou: ${showCues.cues.length} cue-uri`);
+        await loadCached();
+      }
     } catch (err) {
-      setStatus(genStatus, err.message, true);
+      if (seq !== state.genSeq) return; // anulat de o cerere mai nouă: nimic de afișat
+      setStatus(genStatus, timedOut
+        ? `AI-ul n-a răspuns în ${GEN_TIMEOUT_MS / 1000} s; show-ul curent rămâne. Încearcă un prompt salvat.`
+        : err.message, true);
     } finally {
-      state.busy = false;
-      refreshButtons();
+      clearTimeout(timer);
+      if (seq === state.genSeq) {
+        state.generating = false;
+        state.genAbort = null;
+        refreshButtons();
+      }
     }
   }
 
@@ -226,8 +293,20 @@ function mountPanel() {
   async function loadCached() {
     if (!state.trackId) return;
     try {
-      const { prompts } = await api(`/api/generate-show/cached?trackId=${encodeURIComponent(state.trackId)}`);
-      cachedList.replaceChildren(...prompts.map((p) => {
+      const { prompts, items = [] } = await api(`/api/generate-show/cached?trackId=${encodeURIComponent(state.trackId)}`);
+      for (const it of items) state.cachedInfo.set(it.prompt, { latencyMs: it.latencyMs, model: it.model });
+      // Comparația „fără AI”: același track, show-ul din reguli (paleta implicită, ignoră orice prompt).
+      const rulesBtn = el('button', { type: 'button', class: 'hs-rules', title: 'Show-ul din reguli, fără AI: referință pentru comparație' },
+        'Fără AI (doar reguli): comparație');
+      rulesBtn.addEventListener('click', () => {
+        if (!state.rulesShow) return;
+        supersedeGeneration();
+        emit('hs:show', state.rulesShow);
+        showGenerator('rules');
+        setStatus(genStatus, 'show din reguli, fără AI: aceleași secțiuni, efecte fixe pe tipul secțiunii');
+        refreshButtons();
+      });
+      cachedList.replaceChildren(rulesBtn, ...prompts.map((p) => {
         const b = el('button', { type: 'button', title: p }, p.length > 60 ? `${p.slice(0, 57)}…` : p);
         b.addEventListener('click', () => {
           promptBox.value = p;
@@ -236,7 +315,7 @@ function mountPanel() {
         });
         return b;
       }));
-      if (!prompts.length) cachedList.replaceChildren(el('span', { class: 'hs-muted' }, 'niciunul încă'));
+      if (!prompts.length) cachedList.append(el('span', { class: 'hs-muted' }, 'niciun prompt salvat încă'));
     } catch (err) {
       cachedList.replaceChildren(el('span', { class: 'hs-status err' }, err.message));
     }
@@ -339,8 +418,50 @@ function mountPanel() {
   window.addEventListener('keyup', refreshButtons);
   window.addEventListener('hs:track', refreshButtons);
 
+  // --- 7. Ascunde panoul (U sau butonul din antet): scena pe tot ecranul pe peretele LED ---
+  const togglePanel = () => { panel.hidden = !panel.hidden; };
+  hideBtn.addEventListener('click', togglePanel);
+  window.addEventListener('keydown', (e) => {
+    if (e.target.closest?.('input, textarea, .lil-gui') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'u' || e.key === 'U') togglePanel();
+  });
+
   cachedList.replaceChildren(el('span', { class: 'hs-muted' }, 'încarcă întâi o melodie'));
   refreshButtons();
+  preloadFromUrl();
+
+  // --- 8. Demo din URL: ?track=<trackId>&scene=<sceneId>, din cache, fără dialog de fișiere ---
+  async function preloadFromUrl() {
+    const params = new URLSearchParams(location.search);
+    const sceneId = params.get('scene');
+    const trackId = params.get('track');
+    const valid = (id) => /^[a-z0-9-]{1,64}$/.test(id);
+    if (sceneId && valid(sceneId)) {
+      try {
+        const { sceneConfig, meta } = await api(`/api/scenes/${sceneId}`);
+        state.sceneId = sceneConfig.sceneId;
+        emit('hs:scene', sceneConfig);
+        showGenerator(meta?.generator, meta);
+        setStatus(photoStatus, `scena „${sceneConfig.sceneId}” (${sceneConfig.stageType}) · din cache`);
+      } catch (err) {
+        setStatus(photoStatus, `?scene=${sceneId}: ${err.message}`, true);
+      }
+    } else if (sceneId) setStatus(photoStatus, `?scene invalid: „${sceneId}”`, true);
+    if (trackId && valid(trackId)) {
+      state.busy = true;
+      refreshButtons();
+      setStatus(trackStatus, 'încarc melodia din cache…');
+      try {
+        const { showCues, audioPath } = await api(`/api/tracks/${trackId}/show`);
+        await useTrack(showCues, `${API}${audioPath}`);
+      } catch (err) {
+        setStatus(trackStatus, `?track=${trackId}: ${err.message}`, true);
+      } finally {
+        state.busy = false;
+        refreshButtons();
+      }
+    } else if (trackId) setStatus(trackStatus, `?track invalid: „${trackId}”`, true);
+  }
 }
 
 mountPanel();

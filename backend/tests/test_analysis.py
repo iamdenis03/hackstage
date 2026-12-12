@@ -125,3 +125,26 @@ def test_endpoint_rejects(tmp_path, monkeypatch):
     assert client.post("/api/analyze-track", files={"file": ("x.txt", b"x")}).status_code == 415
     r = client.post("/api/analyze-track", files={"file": ("broken.mp3", b"not audio", "audio/mpeg")})
     assert r.status_code == 422 and not (tmp_path / "broken.mp3").exists()
+
+
+def _bars(levels):
+    """Downbeat-uri la 2 s și energie 10 Hz cu nivelul dat pe fiecare bară."""
+    downbeats = np.arange(len(levels)) * 2.0
+    energy = np.repeat(np.array(levels, dtype=float), 20)
+    return downbeats, energy, len(levels) * 2.0
+
+
+def test_build_is_only_the_end_before_drop():
+    # 8 low, 24 mid (o parte calmă lungă), 8 high, 8 low → build doar pe ultimele 8 măsuri din mid
+    downbeats, energy, dur = _bars([0.1] * 8 + [0.45] * 24 + [0.9] * 8 + [0.1] * 8)
+    secs = audio_analysis.heuristic_sections(downbeats, energy, dur)
+    assert [s["type"] for s in secs] == ["intro", "breakdown", "build", "drop", "outro"], secs
+    build = secs[2]
+    assert build["end"] - build["start"] == audio_analysis.BUILD_BARS * 2.0
+
+
+def test_adjacent_breakdowns_merge():
+    # drop, low (6 bare), mid (14 bare), drop: low + începutul lui mid = un singur breakdown, apoi build
+    downbeats, energy, dur = _bars([0.1] * 6 + [0.9] * 8 + [0.1] * 6 + [0.45] * 14 + [0.9] * 8 + [0.1] * 6)
+    types = [s["type"] for s in audio_analysis.heuristic_sections(downbeats, energy, dur)]
+    assert types == ["intro", "drop", "breakdown", "build", "drop", "outro"], types
