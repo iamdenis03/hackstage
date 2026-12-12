@@ -10,6 +10,7 @@ const MAX_BEAMS = 24;
 const DEG = Math.PI / 180;
 const SURFACE_BASE = 60000; // candela pentru intensitate 1 (SpotLight fizic, decay 2); podeaua e foarte închisă
 const STROBE_HDR = 14;     // luminanța panoului de strobe aprins
+const DIMMER_GAMMA = 2;    // 1 = liniar, 2 = square law (curba implicită a multor console)
 
 function applyPanTilt(obj, pan, tilt) {
   obj.rotation.set(tilt * DEG, -pan * DEG, 0, 'YXZ');
@@ -169,9 +170,13 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS } = {}) {
   const scaleMat = new THREE.Matrix4();
   let surfaceIntensity = 1;
   let lensEmissionScale = 1;
+  let dimmerGamma = DIMMER_GAMMA;
 
   function render(entry) {
-    const { intensity, color, pan, tilt } = entry.state;
+    const { color, pan, tilt } = entry.state;
+    // Curba de dimmer: intensitatea logică (0–1, din cue-uri) → lumina emisă. Square law ca pe console:
+    // 13% logic ≈ 2% lumină, deci între beat-uri scena chiar se odihnește și pulsul are contrast.
+    const intensity = Math.pow(entry.state.intensity, dimmerGamma);
     applyPanTilt(entry.object, pan, tilt);
     if (entry.panel) {
       entry.panel.material.color.copy(color).multiplyScalar(intensity * STROBE_HDR);
@@ -212,7 +217,8 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS } = {}) {
   }
 
   // După ce se schimbă BEAM_PROFILES (lil-gui) sau setările globale de suprafață/lentilă.
-  function refreshProfiles({ surface = surfaceIntensity, lensEmission = lensEmissionScale } = {}) {
+  function refreshProfiles({ surface = surfaceIntensity, lensEmission = lensEmissionScale, dimmer = dimmerGamma } = {}) {
+    dimmerGamma = dimmer;
     surfaceIntensity = surface;
     lensEmissionScale = lensEmission;
     for (const e of fixtures.values()) {
@@ -250,6 +256,7 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS } = {}) {
       wash: { intensity: 0.6, color: palette.accent },
       strobe: { intensity: 0, color: palette.accent },
     }[entry.type] ?? { intensity: 0.8, color: palette.accent };
+    entry.baseColor = new THREE.Color(initial.color); // culoarea de bază (fără cue), folosită de cuePlayer
     setFixture(entry.id, initial);
   }
 
