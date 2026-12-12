@@ -246,7 +246,9 @@ Rules:
 4. "strobe" only in drop sections, only on group "floor" (the strobe units), and never if the brief forbids strobe or asks for something calm or soft. Beams keep pulsing during a strobe.
 5. 2 to 4 cues in each drop section; 1 or 2 cues in every other section.
 6. "sweep" on "front" or "back" (the moving heads). "sides" are wash lights: use them for "color" or "pulse", not "sweep".
-7. Keep the reply short: no comments, no explanations, no extra keys."""
+7. "secondary" may be a dark color: use it for "color" washes, not for "pulse", "sweep" or "strobe", which must be clearly visible.
+8. The code already varies long sections every 8 bars (swaps primary/accent, alternates sweep front/back, strobe only in alternate phrases) and adds a riser plus a one-beat blackout before each drop. Do not try to do this yourself.
+9. Keep the reply short: no comments, no explanations, no extra keys."""
 
 
 def plan_input(analysis: dict, prompt: str, palette: dict) -> dict:
