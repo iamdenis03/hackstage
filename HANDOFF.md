@@ -78,10 +78,35 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - (T3) Fără curba de dimmer, 13% față de 88% arăta aproape la fel după tone mapping, iar intro-ul părea scenă plină. Cu square law (13% logic ≈ 2% lumină) pulsul are contrast. E în renderer, cue player-ul dă intensitate logică.
 - (T3, test uman pe MacBook, Chrome, 60 fps medium) Pulsul se simte pe beat cu **offset −80 ms** pe `demo.mp3` (luminile întârziate cu 80 ms). Valoarea depinde de dispozitivul de ieșire (boxe/căști Bluetooth/sala): se reglează din nou la testul din sală.
 - (T4, de la Denis) Strobe pe `rateHz` indiferent de sync (LLM-ul pune `half-beat` pe drop); cue-uri pe grupul `screens`; `color` la început fără culoare anterioară (de la culoarea de bază sau direct la culoarea cue-ului).
-- (D5) Testat cu Playwright pe localhost:5173, backend fără cheie și cache în tmp: poză → `hs:scene` (reguli, `no_api_key`), wav sintetic → `hs:track` + `hs:show` în ~11 s (analiza), `/media/demo-synth.wav` se descarcă din 5173 (CORS ok), butonul din cache → `hs:show` cu `cache` în ~250 ms, offset −40 ajunge în `getUserOffsetMs()`, backend oprit → mesaj de eroare în panou. LLM-ul real și efectul vizual/sonor NU sunt verificate: `main.js` nu ascultă încă evenimentele.
+- (D5) Testat cu Playwright pe localhost:5173, backend fără cheie și cache în tmp: poză → `hs:scene` (reguli, `no_api_key`), wav sintetic → `hs:track` + `hs:show` în ~11 s (analiza), `/media/demo-synth.wav` se descarcă din 5173 (CORS ok), butonul din cache → `hs:show` cu `cache` în ~250 ms, offset −40 ajunge în `getUserOffsetMs()`, backend oprit → mesaj de eroare în panou. LLM-ul real și efectul vizual/sonor NU sunt verificate (vezi „Neverificat”).
 - (D5) Fallback-ul pe reguli nu intră în cache, deci fără cheie lista „Prompturi salvate” rămâne goală. Butoanele apar doar după o generare reușită cu LLM-ul.
 - (D5) `backend/media/` primește fișierul urcat și nu e în `.gitignore`. Nu-l adăuga în commit-uri.
 - (limite) Upload-ul nu costă credite (doar librosa); creditele se duc la Generează și la poză. Protecții: melodie > 10 min → 413 (durata citită din header în ~2 s pe un mp3 de 1 h), > 16 secțiuni sau > 10 min → show din reguli fără apel, max 150 apeluri API/zi (`backend/cache/llm-budget.json`). Peste limită meta spune `llm_error`: dacă vrem `limit` în enum-ul `fallbackReason`, schimbarea e de mână în contract. Limita reală de bani se pune din Anthropic Console (spend limit pe workspace).
+
+## Neverificat (de bifat de om)
+Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n-a putut verifica; omul bifează `[x]` și notează rezultatul pe același rând. Nu șterge rânduri nebifate.
+
+**Fluxul complet (D5 + T3), în Chrome pe localhost:5173, backend pornit cu cheia**
+- [ ] Upload poză reală → scena 3D se schimbă fără reload (D5 a verificat doar că pleacă `hs:scene`).
+- [ ] Upload melodie → Play cântă melodia nouă, nu `demo.mp3`, și luminile pulsează pe beat.
+- [ ] Prompt A, apoi B → show-uri vizibil diferite. **Atenție:** T3 redă doar `pulse` și `blackout`; `color`, `strobe` și `sweep` apar abia după T4, deci până atunci A și B pot arăta aproape la fel.
+- [ ] Al doilea click pe același prompt → indicator „cache” instant.
+- [ ] Slider-ul de offset se vede imediat (pornești de la −80 ms, valoarea lui Teodor).
+- [ ] Wi-Fi oprit → prompturile din cache și poza din cache merg în continuare.
+- [ ] Panoul (300 px, dreapta) nu acoperă scena la pitch / pe proiector. Dacă o acoperă: trebuie un buton de ascundere (încă nu există).
+
+**Backend / AI (real, nu cu clientul fals)**
+- [ ] Latența LLM pe melodia de demo (8–12 secțiuni) e sub 20 s; altfel fallback `timeout`.
+- [ ] Poza HALO: clasificare + paletă corecte, apoi intră în cache.
+- [ ] Secțiunile pe melodia de demo arată corect (`python -m app.audio_analysis melodie.mp3`).
+- [ ] Limitele de cost din UI: melodie > 10 min → mesaj 413 în panou; contorul zilnic `backend/cache/llm-budget.json` crește la fiecare apel. (Verificate doar în teste.)
+- [ ] Spend limit setat în Anthropic Console (singura limită reală de bani).
+
+**Demo / export**
+- [ ] Melodia de demo aleasă (120–128 BPM, drop clar, licență liberă).
+- [ ] Export: `frontend/src/export/recorder.js` nu există încă; mp4 nativ în Chrome-ul de pe laptopul de demo neverificat; fișierul exportat **deschis și ascultat**.
+- [ ] FPS pe laptopul de demo (HUD), nu în headless.
+- [ ] Offset reglat în sală, pe boxele/proiectorul de acolo.
 
 ## Ce urmează pentru mine (Denis), cu ore reale
 | Ora | Card | Rezumat |
@@ -90,7 +115,7 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 | 10:45–12:45 | **D2 ✅ (cod)** | `/api/analyze-track` real: salvează în `backend/media/{trackId}.mp3`, `analyze`, cache `backend/cache/{trackId}/analysis.json`, întoarce ShowCues cu `rules_plan`. Verific secțiunile de mână pe melodia de demo. **12:45: M2, luminile pulsează.** |
 | 13:15–14:00 | **D3 ✅ (cod, branch)** | `/api/scene-from-photo`: Pillow resize la 1568 px, `scene_from_photo`, cache `backend/cache/scenes/scene-config.{id}.json`. |
 | 14:00–14:45 | **D4 ✅ (cod, branch)** | `/api/generate-show` + cache pe `sha1(trackId + prompt normalizat)` → `generate-show.response.{hash}.json`; `GET /api/generate-show/cached?trackId=`. |
-| 14:45–15:45 | **D5 ✅ (cod, branch)** | `frontend/src/ui/panel.js` (+ un import în `main.js`): upload poză, upload melodie, prompt + Generează, butoane din cache, slider offset → `setUserOffsetMs`, indicator AI/reguli/cache; emite `hs:scene`, `hs:track` și `hs:show` pe `window`. **15:45: M3, demo complet + video de rezervă #1 + test pe laptopul de demo.** |
+| 14:45–15:45 | **D5 ✅ (cod, main)** | `frontend/src/ui/panel.js` (+ un import în `main.js`): upload poză, upload melodie, prompt + Generează, butoane din cache, slider offset → `setUserOffsetMs`, indicator AI/reguli/cache; emite `hs:scene`, `hs:track` și `hs:show` pe `window`. **15:45: M3, demo complet + video de rezervă #1 + test pe laptopul de demo.** |
 | 15:45–20:45 | — | Reglaj prompturi pe melodia de demo (10 prompturi), cache poză HALO + prompturile A/B, export mp4/webm + PNG **deschis și ascultat**, cue sheet CSV. **20:45: test în sală** (proiector, sunet, offset notat). |
 | 20:45–23:45 | — | A doua melodie, tot offline cu Wi-Fi oprit, test de schemă pe tot cache-ul. **23:45: FEATURE FREEZE, tag `v1-freeze`.** |
 | 23:45–01:15 | — | Bug bash offline (Teodor doarme). |
@@ -99,7 +124,7 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 
 Cardurile complete (D1–D5, cu „Gata când” și „NU”) sunt în `PLAN.md`, secțiunea 7. **Atenție:** D2–D4 spun „folosește X, e testat / există deja” pentru `audio_analysis.py`, `llm.py`, `scene_templates.py`, dar acum nu mai există. Fiecare card le scrie întâi, după descrierea din `PLAN.md` (secțiunile 5–6) și din „Ce am aflat testând”.
 
-La sfârșitul fiecărui card: actualizează harta de mai sus și adaugă 2–3 rânduri la „Ce am aflat testând”.
+La sfârșitul fiecărui card: actualizează harta de mai sus, adaugă 2–3 rânduri la „Ce am aflat testând” și **trece în „Neverificat” tot ce n-ai putut verifica** (vizual, audio, LLM real, laptopul de demo, sala).
 
 ## Demo (de pregătit până la 23:45)
 - Prompt A: `techno întunecat, roșu și negru, strobe agresiv pe drop, aproape întuneric la intro`
