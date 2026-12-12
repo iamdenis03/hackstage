@@ -77,8 +77,9 @@ export const QUALITY_PRESETS = {
     noiseStride: 1,      // zgomotul evaluat la fiecare pas
     gobo: true,          // striații unghiulare (wash/spot)
     resolution: 1.0,     // rezoluția pasului volumetric față de canvas
-    depthAwareUpsample: false, // rezoluție completă, nu e nevoie
-    maxPixelRatio: 2,
+    depthAwareUpsample: true, // contează doar când rezoluția efectivă e < 1 (ecrane Retina, vezi mai jos)
+    maxPixelRatio: 2,    // geometria și lentilele rămân clare pe Retina
+    effectsMaxPixelRatio: 1, // fasciculele volumetrice (moi oricum) la cel mult 1 pixel / pixel CSS: pe DPR 2 = ¼ din cost; bloom-ul rămâne complet
     surfaceLights: true, // true = toate spoturile, 'budget' = doar fasciculele randate, false = niciunul
     bloom: true,
     bloomScale: 1,       // rezoluția bloom-ului față de canvas (UnrealBloomPass lucrează oricum la ½ din ea)

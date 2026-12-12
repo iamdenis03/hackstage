@@ -193,14 +193,15 @@ function applyQuality(name) {
   if (!QUALITY_PRESETS[name]) return;
   qualityName = name;
   const q = QUALITY_PRESETS[name];
+  const pr = isExportMode() ? renderer.getPixelRatio() : Math.min(window.devicePixelRatio, q.maxPixelRatio);
+  const fx = q.effectsMaxPixelRatio ? Math.min(1, q.effectsMaxPixelRatio / pr) : 1; // fasciculele (moi) nu la DPR 2
   sceneApi.beams.setQuality(q);
-  volumetricPass.setQuality(q);
+  volumetricPass.setQuality(q, fx);
   beamsRendered = sceneApi.setBeamBudget(q.beamBudget);
   sceneApi.setSurfaceLights(q.surfaceLights);
   bloomPass.enabled = q.bloom;
-  bloomScale = q.bloomScale ?? 1;
+  bloomScale = q.bloomScale ?? 1; // bloom-ul NU scade cu fx: la rezoluție mică panourile mici pierd strălucirea
   if (!isExportMode()) {
-    const pr = Math.min(window.devicePixelRatio, q.maxPixelRatio);
     renderer.setPixelRatio(pr);
     composer.setPixelRatio(pr);
     renderer.setSize(window.innerWidth, window.innerHeight, false);

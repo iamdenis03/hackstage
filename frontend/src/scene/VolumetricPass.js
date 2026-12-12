@@ -105,11 +105,12 @@ export class VolumetricPass extends Pass {
     this.beams = beams;
   }
 
-  setQuality(q) {
-    this.resolutionScale = q.resolution;
+  // fx = factor suplimentar din main (ex. 0,5 pe Retina pentru HIGH, ca să nu randăm fasciculele la DPR 2).
+  setQuality(q, fx = 1) {
+    this.resolutionScale = q.resolution * fx;
     const defs = this.compositeMaterial.defines;
     const has = 'DEPTH_AWARE' in defs;
-    const want = q.depthAwareUpsample && q.resolution < 1;
+    const want = q.depthAwareUpsample && this.resolutionScale < 0.999;
     if (has !== want) {
       if (want) defs.DEPTH_AWARE = '';
       else delete defs.DEPTH_AWARE;
