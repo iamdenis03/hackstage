@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { addCabinetUV } from './ledSurface.js';
 
 // Portalul detaliat. Inelul e un profil lathe pe segmente (muchii dure, normale corecte), peste care stau plăci
 // reale cu rosturi: o bandă interioară de plăci teșite și o bandă exterioară pe două rânduri decalate. Între ele,
@@ -95,7 +96,7 @@ export function buildPortalRing(cfg, deckHeight, mats, track) {
   layer([[R, p.depth], [0, p.depth]], mats.darkMetal, 'portal-back');
 
   // 2. Ecranul LED plat (UV-urile CircleGeometry sunt deja 0..1 pe disc, pentru conținutul viitor).
-  const led = new THREE.Mesh(track(new THREE.CircleGeometry(L.gasket.r0, seg)), mats.led);
+  const led = new THREE.Mesh(track(addCabinetUV(new THREE.CircleGeometry(L.gasket.r0, seg), 2 * L.gasket.r0, 2 * L.gasket.r0)), mats.led);
   led.name = 'screen-portal';
   led.rotation.y = Math.PI; // fața spre public
   led.position.z = p.ledRecess;

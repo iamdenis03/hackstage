@@ -18,6 +18,8 @@ const VIEWS = {
   wings: { el: 8, az: 22, dist: 34, target: [20, 8, FRONT_Z + 9], fov: 32 },
   truss: { el: 4, az: 25, dist: 24, target: [19.5, 15, FRONT_Z + 7.5], fov: 34 },
   portalclose: { el: 3, az: 0, dist: 60, target: [0, 12.3, 0], fov: 26 },
+  wingdetail: { el: 9, az: 40, dist: 19, target: [21, 4.5, FRONT_Z + 8], fov: 34 },
+  wingunder: { el: 2, az: 20, dist: 12, target: [20, 1.6, FRONT_Z + 7], fov: 40 },
   buttress: { el: 6, az: -24, dist: 22, target: [10.5, 5.5, -2], fov: 34 },
   ringdetail: { el: 8, az: 30, dist: 16, target: [-9, 17, -1.5], fov: 32 },
 };
@@ -78,8 +80,9 @@ export function setupVenue(name, ctx) {
     const az = THREE.MathUtils.degToRad(view.az);
     _t.fromArray(view.target);
     camera.fov = view.fov;
-    camera.near = 0.5;
-    camera.far = 1500;
+    // near/far strânse în jurul scenei: la 700 m, cu near = 0,5, suprafețele la < 6 cm una de alta clipeau (z-fighting)
+    camera.near = Math.max(0.5, view.dist - 120);
+    camera.far = view.dist + 250;
     camera.position.set(
       _t.x + view.dist * Math.cos(el) * Math.sin(az),
       _t.y + view.dist * Math.sin(el),

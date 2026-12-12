@@ -61,8 +61,7 @@ export const PORTAL_STAGE = {
       { x0: 12.1, x1: 18.1, y0: 12.48, h: 2.98, d: 11.8, depth: 6.9 }, // ajunge până la inel
     ],
     depth: 3.2,        // adâncimea implicită a unui nivel; următorul e retras și stă pe spatele lui
-    screenDepth: 0.3,  // grosimea panoului LED
-    housing: 0.9,      // carcasa din spatele ecranului
+    housing: 1.2,      // adâncimea cutiei LED (și lățimea retururilor laterale)
     platform: 0.15,    // grosimea platformei de deasupra (stă la 3 cm peste ecran)
     postSpacing: 2.5,  // distanța maximă între stâlpii schelei
     post: 0.1,         // secțiunea țevilor de schelă
