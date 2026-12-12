@@ -14,6 +14,7 @@ import { VolumetricPass, NO_DEPTH_LAYER } from './scene/VolumetricPass.js';
 import { FloorReflection } from './scene/floorReflection.js';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { buildNightEnvironment } from './scene/environment.js';
+import { setupVenue } from './venue/venue.js';
 import { createCinematicCamera } from './scene/cinematicCamera.js';
 import { ATMOSPHERE, BEAM_PROFILES, QUALITY_PRESETS, QUALITY_ORDER, qualityFromParams } from './scene/beamProfiles.js';
 import { BEAM_TESTS } from './scene/beamTest.js';
@@ -55,7 +56,7 @@ const CAMERAS = {
 // (?beamtest, ?debug, ?bench) și nu dacă s-a cerut o cameră fixă (?cam). ?cinematic=0|1 forțează.
 const cine = createCinematicCamera();
 let cinematic = params.get('cinematic') === '1' ||
-  (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam'));
+  (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam') && !params.has('venue'));
 function setCinematic(on) {
   cinematic = !!on;
   if (!cinematic) { camera.fov = 50; camera.updateProjectionMatrix(); }
@@ -70,7 +71,7 @@ function setCamera(key) {
   controls.update();
 }
 setCamera(params.get('cam') ?? 1);
-if (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam')) setCinematic(true);
+if (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam') && !params.has('venue')) setCinematic(true);
 controls.addEventListener('start', () => setCinematic(false)); // utilizatorul trage cu mouse-ul → manual
 
 const atmosphere = { ...ATMOSPHERE, hazeDensity: sceneConfig.haze.density };
@@ -248,9 +249,13 @@ function applyQuality(name) {
   }
   renderer.compile(scene, camera);
   renderer.compile(sceneApi.beams.scene, camera);
+  venue?.applyOverrides({ sceneApi, bloomPass, volumetricPass, floorReflection }); // inspecție: show-ul oprit
   window.__hs.quality = name;
 }
 window.__hs.applyQuality = applyQuality;
+// Scenă dedicată (`?venue=portal`, `&view=ref|front|elevated|threeq|side|rear|portal|wings|truss`): vezi src/venue/.
+const venue = params.get('venue') ? setupVenue(params.get('venue'), { scene, renderer, camera, controls }) : null;
+if (venue) { venue.setView(params.get('view') ?? 'ref'); window.__hs.venue = venue; }
 applyAtmosphere();
 applyQuality(qualityName);
 

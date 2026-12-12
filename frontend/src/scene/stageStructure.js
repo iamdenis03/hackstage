@@ -9,7 +9,7 @@ import { NO_DEPTH_LAYER } from './VolumetricPass.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-class TrussBuilder {
+export class TrussBuilder {
   constructor() {
     this.chords = [];
     this.lacing = [];
