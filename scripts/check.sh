@@ -20,4 +20,7 @@ if [ ! -d "$ROOT/frontend/node_modules" ]; then
 fi
 (cd "$ROOT/frontend" && npm run build)
 
+echo "== frontend: teste (node --test)"
+(cd "$ROOT/frontend" && npm test)
+
 echo "== check: OK"
