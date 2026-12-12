@@ -204,6 +204,7 @@ const FRAGMENT = /* glsl */ `
     float goboPhase = uTime * vGobo.z * 6.2831853 + vGobo.w;
 
     float acc = 0.0;
+    float nz = 1.0;
     for (int i = 0; i < STEPS; i++) {
       float t = t0 + (float(i) + jitter) * dt;
       vec3 p = ro + rd * t;
@@ -219,12 +220,14 @@ const FRAGMENT = /* glsl */ `
       radial += 0.07 * exp(-2.2 * x * x) * smoothstep(HALO, HALO * 0.75, x);
 
       // gobo / raze: striații unghiulare care se deschid spre margine
+      #ifdef USE_GOBO
       if (vGobo.y > 0.0) {
         float ang = atan(dot(radv, W), dot(radv, U));
         float s = 0.5 + 0.5 * cos(ang * vGobo.x + goboPhase);
         s = s * s;
         radial *= mix(1.0, 0.25 + 2.2 * s, vGobo.y * smoothstep(0.08, 0.45, x));
       }
+      #endif
 
       // divergență: aceeași energie pe o secțiune tot mai mare (exponent reglabil)
       float spread = pow(ap / R, 2.0 * atten);
@@ -235,7 +238,9 @@ const FRAGMENT = /* glsl */ `
 
       float dens = uHaze;
       #ifdef USE_NOISE
-        dens *= max(0.0, 1.0 + uNoiseStrength * hazeNoise(p));
+        // Zgomotul variază lent (structuri de metri): în medium se evaluează la fiecare NOISE_STRIDE pași.
+        if (i % NOISE_STRIDE == 0) nz = max(0.0, 1.0 + uNoiseStrength * hazeNoise(p));
+        dens *= nz;
       #endif
 
       // transmitanța pe raza de vedere (camera → punct)
@@ -282,7 +287,7 @@ export class VolumetricBeams {
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      defines: { STEPS: 14, USE_NOISE: '', HALO: HALO.toFixed(3) },
+      defines: { STEPS: 14, USE_NOISE: '', USE_GOBO: '', NOISE_STRIDE: 1, HALO: HALO.toFixed(3) },
       uniforms: {
         uDepth: { value: null },
         uResolution: { value: new THREE.Vector2(1, 1) },
@@ -341,15 +346,20 @@ export class VolumetricBeams {
     this._dirty = true;
   }
 
+  // Schimbă varianta de shader doar dacă presetarea o cere (recompilare la schimbarea calității, nu în show).
   setQuality(q) {
-    const defines = this.material.defines;
-    const noise = 'USE_NOISE' in defines;
-    if (defines.STEPS !== q.steps || noise !== q.noise) {
-      defines.STEPS = q.steps;
-      if (q.noise) defines.USE_NOISE = '';
-      else delete defines.USE_NOISE;
-      this.material.needsUpdate = true; // recompilare doar la schimbarea presetării
+    const d = this.material.defines;
+    const want = { STEPS: q.steps, NOISE_STRIDE: q.noiseStride ?? 1, USE_NOISE: !!q.noise, USE_GOBO: q.gobo !== false };
+    const changed = d.STEPS !== want.STEPS || d.NOISE_STRIDE !== want.NOISE_STRIDE
+      || ('USE_NOISE' in d) !== want.USE_NOISE || ('USE_GOBO' in d) !== want.USE_GOBO;
+    if (!changed) return;
+    d.STEPS = want.STEPS;
+    d.NOISE_STRIDE = want.NOISE_STRIDE;
+    for (const k of ['USE_NOISE', 'USE_GOBO']) {
+      if (want[k]) d[k] = '';
+      else delete d[k];
     }
+    this.material.needsUpdate = true;
   }
 
   // Apelat o dată pe frame, înainte de randare.

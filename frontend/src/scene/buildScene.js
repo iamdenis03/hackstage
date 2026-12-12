@@ -186,7 +186,8 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS } = {}) {
     const p = entry.profile;
     entry.object.updateMatrix();
     panTiltToDir(pan, tilt, entry.dir);
-    beams.set(entry.beamIndex, entry.object.position, entry.dir, color, intensity * p.intensity);
+    // Bugetul de fascicule (LOW): corpul rămâne în scenă (lentilă, spot, stare); doar volumul nu se mai randează.
+    beams.set(entry.beamIndex, entry.object.position, entry.dir, color, entry.volumetric === false ? 0 : intensity * p.intensity);
 
     bodies.setMatrixAt(entry.headIndex, entry.object.matrix);
     const s = p.aperture * 1.15;
@@ -233,8 +234,67 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS } = {}) {
     }
   }
 
-  function setSurfaceLights(on) {
-    for (const e of fixtures.values()) if (e.spot) e.spot.visible = on;
+  // Luminile pe suprafețe: true = toate, 'budget' = doar corpurile din bugetul de fascicule, false = niciuna.
+  // Schimbă numărul de lumini → recompilarea materialelor standard: doar la schimbarea calității, nu în show.
+  let surfaceMode = true;
+  function setSurfaceLights(mode) {
+    surfaceMode = mode;
+    for (const e of fixtures.values()) {
+      if (e.spot) e.spot.visible = mode === true || (mode === 'budget' && e.volumetric !== false);
+    }
+  }
+
+  // Bugetul de fascicule volumetrice: n = număr maxim (null = toate). Selecție deterministă și simetrică,
+  // calculată o dată (nu pe frame): fiecare grup păstrează întâi o pereche, apoi perechile se împart după
+  // fracțiunea lipsă; în grup se aleg poziții simetrice față de centru, după x.
+  function selectBeams(n) {
+    const lit = [...fixtures.values()].filter((e) => e.profile);
+    if (!(n > 0) || lit.length <= n) return new Set(lit.map((e) => e.id));
+    const groups = new Map();
+    lit.forEach((e, order) => {
+      if (!groups.has(e.group)) groups.set(e.group, []);
+      groups.get(e.group).push({ e, order });
+    });
+    const gs = [...groups.values()].map((list) => ({ list: list.sort((a, b) => a.e.position[0] - b.e.position[0] || a.order - b.order), q: 0 }));
+    let left = n;
+    for (const g of gs) { const k = Math.min(g.list.length, 2, left); g.q = k; left -= k; }
+    // Perechi (simetrie); un corp singur doar ca centru al unui grup cu număr impar de corpuri.
+    const missing = (g) => (g.list.length - g.q) / g.list.length;
+    while (left > 0) {
+      const can = (g) => {
+        const room = g.list.length - g.q;
+        if (left >= 2) return room >= 2 || (room === 1 && g.list.length % 2 === 1);
+        return room >= 1 && g.list.length % 2 === 1 && g.q % 2 === 0;
+      };
+      let best = null;
+      for (const g of gs) if (can(g) && (!best || missing(g) > missing(best))) best = g;
+      if (!best) break;
+      const add = left >= 2 && best.list.length - best.q >= 2 ? 2 : 1;
+      best.q += add;
+      left -= add;
+    }
+    const chosen = new Set();
+    for (const { list, q } of gs) {
+      const m = list.length;
+      if (q >= m) { list.forEach(({ e }) => chosen.add(e.id)); continue; }
+      for (let j = 0; j < Math.floor(q / 2); j++) {
+        const i = Math.floor(((j + 0.5) * m) / q);
+        chosen.add(list[i].e.id);
+        chosen.add(list[m - 1 - i].e.id);
+      }
+      if (q % 2 === 1) chosen.add(list[(m - 1) >> 1].e.id);
+    }
+    return chosen;
+  }
+  function setBeamBudget(n) {
+    const chosen = selectBeams(n);
+    for (const e of fixtures.values()) {
+      if (!e.profile) continue;
+      e.volumetric = chosen.has(e.id);
+      render(e);
+    }
+    setSurfaceLights(surfaceMode);
+    return chosen.size;
   }
 
   // Ecrane: plane cu MeshBasicMaterial, fața spre public. Sunt canale de afișaj, nu corpuri mobile:
@@ -295,6 +355,7 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS } = {}) {
     volumeScene: beams.scene,
     refreshProfiles,
     setSurfaceLights,
+    setBeamBudget,
     dispose,
   };
 }

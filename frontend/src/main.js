@@ -11,7 +11,7 @@ import {
 import { registerRenderTarget, afterRender, isExportMode } from './engine/exportInterface.js';
 import { buildScene } from './scene/buildScene.js';
 import { VolumetricPass } from './scene/VolumetricPass.js';
-import { ATMOSPHERE, BEAM_PROFILES, QUALITY_PRESETS } from './scene/beamProfiles.js';
+import { ATMOSPHERE, BEAM_PROFILES, QUALITY_PRESETS, QUALITY_ORDER, qualityFromParams } from './scene/beamProfiles.js';
 import { BEAM_TESTS } from './scene/beamTest.js';
 import { createCuePlayer } from './show/cuePlayer.js';
 import './ui/panel.js'; // D5: panoul de upload/prompt; emite hs:scene, hs:track, hs:show pe window
@@ -22,7 +22,7 @@ const TRACK_URL = '/demo.mp3';
 const params = new URLSearchParams(location.search);
 const beamTest = BEAM_TESTS[params.get('beamtest')] ?? null;
 const sceneConfig = beamTest ? beamTest.config : mockSceneConfig;
-let qualityName = QUALITY_PRESETS[params.get('quality')] ? params.get('quality') : (params.has('perf') ? 'low' : 'medium');
+let qualityName = qualityFromParams(params); // ?quality > ?perf=2 > ?perf > medium (vezi beamProfiles.js)
 
 const canvas = document.getElementById('stage');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -120,8 +120,18 @@ composer.addPass(volumetricPass);
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), atmosphere.bloomStrength, atmosphere.bloomRadius, atmosphere.bloomThreshold);
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
+// Bloom la rezoluție redusă (presetarea MEDIUM/LOW): aceleași texturi, mai puțini pixeli. UnrealBloomPass
+// lucrează intern la ½ din dimensiunea primită; aici o scalăm suplimentar cu bloomScale.
+let bloomScale = 1;
+const bloomBaseSize = new THREE.Vector2(1, 1);
+const bloomSetSize = bloomPass.setSize.bind(bloomPass);
+bloomPass.setSize = (w, h) => {
+  bloomBaseSize.set(w, h);
+  bloomSetSize(Math.max(2, Math.round(w * bloomScale)), Math.max(2, Math.round(h * bloomScale)));
+};
 
 registerRenderTarget({ renderer, composer, bloomPass, camera });
+Object.assign(window.__hs, { renderer, composer, bloomPass, volumetricPass, camera, scene }); // debug / benchmark
 
 // hs:scene (detail = sceneConfig): reconstruiește scena și repornește player-ul pe show-ul curent.
 function loadScene(cfg) {
@@ -175,21 +185,34 @@ function applyAtmosphere() {
   bloomPass.threshold = atmosphere.bloomThreshold;
 }
 
+// Aplică o presetare din QUALITY_PRESETS (singura sursă de adevăr). Nu repornește melodia, nu resetează
+// cue player-ul și nu reconstruiește scena; recompilează doar variantele de shader care chiar se schimbă,
+// apoi le compilează imediat (nu la primul drop).
+let beamsRendered = 0;
 function applyQuality(name) {
+  if (!QUALITY_PRESETS[name]) return;
   qualityName = name;
   const q = QUALITY_PRESETS[name];
   sceneApi.beams.setQuality(q);
   volumetricPass.setQuality(q);
+  beamsRendered = sceneApi.setBeamBudget(q.beamBudget);
   sceneApi.setSurfaceLights(q.surfaceLights);
   bloomPass.enabled = q.bloom;
+  bloomScale = q.bloomScale ?? 1;
   if (!isExportMode()) {
     const pr = Math.min(window.devicePixelRatio, q.maxPixelRatio);
     renderer.setPixelRatio(pr);
     composer.setPixelRatio(pr);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     composer.setSize(window.innerWidth, window.innerHeight);
+  } else {
+    bloomPass.setSize(bloomBaseSize.x, bloomBaseSize.y);
   }
+  renderer.compile(scene, camera);
+  renderer.compile(sceneApi.beams.scene, camera);
+  window.__hs.quality = name;
 }
+window.__hs.applyQuality = applyQuality;
 applyAtmosphere();
 applyQuality(qualityName);
 
@@ -206,10 +229,30 @@ window.addEventListener('resize', () => {
 window.addEventListener('keydown', (e) => {
   if (e.target.closest?.('input, textarea, .lil-gui')) return;
   if (CAMERAS[e.key]) setCamera(e.key);
-  const names = Object.keys(QUALITY_PRESETS);
-  if (e.key === 'q' || e.key === 'Q') applyQuality(names[(names.indexOf(qualityName) + 1) % names.length]);
-  if (e.key === 'p' || e.key === 'P') applyQuality(qualityName === 'low' ? 'medium' : 'low');
+  // P (și Q, compatibilitate): HIGH → MEDIUM → LOW → HIGH, cu un indicator scurt.
+  if (e.key === 'p' || e.key === 'P' || e.key === 'q' || e.key === 'Q') {
+    if (bench?.running) return; // benchmark-ul controlează calitatea
+    applyQuality(QUALITY_ORDER[(QUALITY_ORDER.indexOf(qualityName) + 1) % QUALITY_ORDER.length]);
+    showQualityToast();
+  }
 });
+
+// Indicator de calitate: apare doar la schimbarea manuală, dispare după 1,5 s (UI, nu timing de show).
+const toastEl = document.createElement('div');
+Object.assign(toastEl.style, {
+  position: 'fixed', top: '14px', left: '50%', transform: 'translateX(-50%)', zIndex: 30, pointerEvents: 'none',
+  font: '600 13px/1 ui-monospace, monospace', letterSpacing: '0.08em', color: '#e8ebf2', background: 'rgba(10,12,18,0.82)',
+  padding: '8px 14px', borderRadius: '4px', opacity: 0, transition: 'opacity 0.25s',
+});
+document.body.appendChild(toastEl);
+let toastTimer = 0;
+function showQualityToast() {
+  const q = QUALITY_PRESETS[qualityName];
+  toastEl.textContent = `CALITATE ${q.label} · ${beamsRendered} fascicule volumetrice`;
+  toastEl.style.opacity = 1;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.style.opacity = 0; }, 1500);
+}
 
 // Reglaj de mână: ?gui
 if (params.has('gui')) {
@@ -248,6 +291,9 @@ if (params.has('gui')) {
 
 const playBtn = document.getElementById('play');
 const debugEl = document.getElementById('debug');
+// Contorul de FPS / timp: ascuns în prezentare; vizibil cu ?dev, ?hud sau ?bench.
+const showDev = params.has('dev') || params.has('hud') || params.has('bench');
+debugEl.hidden = !showDev;
 
 async function ensureTrack() {
   if (trackLoading) await trackLoading; // hs:track în curs
@@ -337,6 +383,26 @@ if (params.get('debug') === 'effects') {
   });
 }
 
+// Benchmark: ?bench (?bench=2 = două rulări). Aceeași scenă, același renderer, același cue player.
+let bench = null;
+if (params.has('bench')) {
+  import('./bench/benchmark.js').then(({ createBenchmark }) => {
+    bench = createBenchmark({
+      renderer, controls, setCamera, volumetricPass,
+      getSceneApi: () => sceneApi,
+      getPlayer: () => player,
+      getShow: () => currentShow ?? mockShowCues,
+      applyQuality,
+      getQualityName: () => qualityName,
+      getBeamsRendered: () => beamsRendered,
+      presets: QUALITY_PRESETS,
+      order: QUALITY_ORDER,
+      repeats: Math.max(1, Math.min(3, Number(params.get('bench')) || 1)),
+    });
+    window.__hs.bench = bench;
+  });
+}
+
 let fpsFrames = 0;
 let fpsLast = performance.now();
 let fps = 0;
@@ -345,7 +411,7 @@ let prevNow = NaN;
 function frame(now) {
   requestAnimationFrame(frame);
   const t = now / 1000; // ceas vizual: doar curgerea haze-ului și paginile de test, NU show-ul
-  const songT = getSongTime(); // singura sursă de timp pentru lumini
+  const songT = bench?.songTime() ?? getSongTime(); // singura sursă de timp pentru lumini (benchmark: ceasul lui)
   if (isExportMode()) sampleDt = 1 / EXPORT_FPS;
   else if (Number.isFinite(prevNow)) {
     const d = Math.min(1 / 24, Math.max(1 / 240, (now - prevNow) / 1000)); // un cadru pierdut nu umflă perioada
@@ -353,12 +419,15 @@ function frame(now) {
   }
   prevNow = now;
   controls.update();
+  const benchState = bench ? bench.update(sampleDt) : 'idle';
   const labState = lab ? lab.update(sampleDt) : 'idle';
-  if (labState === 'expired') player?.invalidate(); // efectul de debug s-a terminat: starea show-ului, imediat
-  if (labState !== 'active') player?.update(songT, { sampleDt }); // înainte de randare, în aceeași buclă
+  if (labState === 'expired' || benchState === 'expired') player?.invalidate(); // starea show-ului, imediat
+  if (labState !== 'active' && benchState !== 'active') player?.update(songT, { sampleDt }); // înainte de randare
   testAnimate?.(t, sceneApi);
   sceneApi.beams.update(t, atmosphere);
+  bench?.beforeRender();
   composer.render();
+  bench?.afterRender(now);
   afterRender();
 
   fpsFrames += 1;
@@ -367,7 +436,7 @@ function frame(now) {
     fpsFrames = 0;
     fpsLast = now;
   }
-  debugEl.textContent = `t = ${songT.toFixed(3)} s · ${fps.toFixed(0)} fps · ${qualityName} · ${sceneApi.beams.count} fascicule`;
+  if (showDev) debugEl.textContent = `t = ${songT.toFixed(3)} s · ${fps.toFixed(0)} fps · ${QUALITY_PRESETS[qualityName].label} · ${beamsRendered}/${sceneApi.beams.count} fascicule`;
   playBtn.textContent = isPlaying() ? 'Pauză' : 'Play';
   if (!hudEl.hidden) renderHud(songT);
 }
