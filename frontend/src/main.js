@@ -162,7 +162,7 @@ window.addEventListener('hs:track', async (e) => {
     await job;
   } catch (err) {
     console.error(`hs:track: nu pot încărca ${url}`, err);
-    reportError('track', 'Melodia nu se poate încărca; Play va cânta melodia anterioară.');
+    reportError('track', `nu pot încărca melodia (${err?.message ?? err})`);
   } finally {
     if (trackLoading === job) trackLoading = null;
   }
