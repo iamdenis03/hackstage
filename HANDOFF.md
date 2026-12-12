@@ -24,6 +24,8 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 7. Tăiat: Higgsfield/avatar, mod noapte, video din fișier pe ecrane, al doilea furnizor LLM, a treia melodie. Adăugat: cue sheet CSV.
 8. LLM: Anthropic, `claude-sonnet-5-5` pentru viziune și plan (env `LLM_MODEL_VISION`, `LLM_MODEL_PLAN`, `ANTHROPIC_API_KEY` în `.env`).
 
+- **Scena NIBIRU** (= THE PORTAL, `frontend/src/venue/`) e pe ramura `claude/wonderful-hawking-e160c1` (copie a lui `claude/amazing-thompson-jpvdh7` @ `0f68bdd`), NU pe `main`. Rulare: `cd frontend && npm ci && npm run dev` → `http://localhost:5173/?venue=portal` (`&lights=all`, `&view=threeq`). Nu cere back-end.
+
 ## Harta repo-ului (ce EXISTĂ acum)
 - `shared/contracts/` — 5 scheme JSON 2020-12: `scene-config`, `show-cues`, `show-plan`, `generate-show.request`, `generate-show.response`. **Read-only pentru agenți** (deny în `.claude/settings.json` + hook `.claude/hooks/guard_shared.py`).
 - `shared/mocks/` — 5 exemple `*.example.json`, sintetice (124 BPM, 64 s, `trackId` = `test-124`, scena `halo-demo`), valide pe contract. Nu vin din analiză audio reală.
