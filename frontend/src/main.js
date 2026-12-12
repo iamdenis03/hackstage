@@ -10,7 +10,11 @@ import {
 } from './engine/audioEngine.js';
 import { registerRenderTarget, afterRender, isExportMode } from './engine/exportInterface.js';
 import { buildScene } from './scene/buildScene.js';
-import { VolumetricPass } from './scene/VolumetricPass.js';
+import { VolumetricPass, NO_DEPTH_LAYER } from './scene/VolumetricPass.js';
+import { FloorReflection } from './scene/floorReflection.js';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
+import { buildNightEnvironment } from './scene/environment.js';
+import { createCinematicCamera } from './scene/cinematicCamera.js';
 import { ATMOSPHERE, BEAM_PROFILES, QUALITY_PRESETS, QUALITY_ORDER, qualityFromParams } from './scene/beamProfiles.js';
 import { BEAM_TESTS } from './scene/beamTest.js';
 import { createCuePlayer } from './show/cuePlayer.js';
@@ -31,12 +35,14 @@ renderer.toneMapping = THREE.NeutralToneMapping; // aplicat o singură dată, î
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PRESETS[qualityName].maxPixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 
+RectAreaLightUniformsLib.init(); // necesar o dată pentru RectAreaLight (lumina ecranelor)
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05060a);
 scene.fog = new THREE.FogExp2(0x05060a, 0.006);
 
 // Coordonate: metri, y în sus, origine la marginea din față a scenei; scena spre +Z, publicul la -Z.
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 500);
+camera.layers.enable(NO_DEPTH_LAYER); // zăbrelele truss-ului (vezi VolumetricPass)
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 const CAMERAS = {
@@ -45,18 +51,36 @@ const CAMERAS = {
   3: { pos: [0, 42, -4], target: [0, 0, 8] },   // de sus
   4: { pos: [0, 6.4, 7.4], target: [0, 13, 12] }, // în interiorul fasciculului de test, spre sursă
 };
+// Camera cinematică: implicit în vizualizarea show-ului și la export; nu în paginile de test/editor
+// (?beamtest, ?debug, ?bench) și nu dacă s-a cerut o cameră fixă (?cam). ?cinematic=0|1 forțează.
+const cine = createCinematicCamera();
+let cinematic = params.get('cinematic') === '1' ||
+  (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam'));
+function setCinematic(on) {
+  cinematic = !!on;
+  if (!cinematic) { camera.fov = 50; camera.updateProjectionMatrix(); }
+}
+const cinematicActive = () => cinematic || (isExportMode() && params.get('cinematic') !== '0');
+// Camerele fixe (tastele 1–4): preiau imediat controlul manual.
 function setCamera(key) {
   const c = CAMERAS[key];
+  setCinematic(false);
   camera.position.fromArray(c.pos);
   controls.target.fromArray(c.target);
   controls.update();
 }
 setCamera(params.get('cam') ?? 1);
+if (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam')) setCinematic(true);
+controls.addEventListener('start', () => setCinematic(false)); // utilizatorul trage cu mouse-ul → manual
 
 const atmosphere = { ...ATMOSPHERE, hazeDensity: sceneConfig.haze.density };
-let sceneApi = buildScene(sceneConfig, scene, { maxBeams: beamTest?.maxBeams });
+const floorReflection = new FloorReflection(0.05); // planul = fața deck-ului (podeaua e cu 5 cm mai jos)
+let sceneApi = buildScene(sceneConfig, scene, { maxBeams: beamTest?.maxBeams, reflection: floorReflection });
+cine.setScene(sceneApi);
+let envMap = buildNightEnvironment(renderer, sceneConfig.palette); // reflexiile metalului (truss, corpuri)
+sceneApi.setEnvironment(envMap.texture); // doar pe metal: podeaua are reflexia ei planară
 beamTest?.apply(sceneApi);
-window.__hs = { sceneApi, atmosphere, setCamera }; // doar pentru debug în consolă
+window.__hs = { sceneApi, atmosphere, setCamera, cinematic: { setManual: (m) => setCinematic(!m), get on() { return cinematic; }, cine } }; // doar pentru debug în consolă
 
 // ---- Show: cue player-ul citește DOAR getSongTime(); o instanță pe show, fără buclă proprie ----
 let playbackMode = params.get('mode') === 'strict' ? 'strict' : 'preview';
@@ -83,6 +107,8 @@ function loadShow(show) {
   currentShow = show;
   lab?.reset();
   player = createCuePlayer(show, sceneApi, playerOptions());
+  sceneApi.screenContent.setShow(show);
+  cine.setShow(show);
   showGeneration += 1;
   window.__hs.player = player;
   window.__hs.showGeneration = showGeneration;
@@ -111,7 +137,9 @@ window.addEventListener('hs:show', (e) => {
 });
 window.__hs.loadShow = loadShow;
 
-const composer = new EffectComposer(renderer);
+// MSAA pe target-urile composer-ului (canvas-ul are antialias, dar compunerea randează în target-uri proprii):
+// fără el, zăbrelele subțiri ale truss-urilor sclipesc. Numărul de eșantioane vine din presetare.
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.setSize(window.innerWidth, window.innerHeight);
 composer.addPass(new RenderPass(scene, camera));
@@ -131,7 +159,7 @@ bloomPass.setSize = (w, h) => {
 };
 
 registerRenderTarget({ renderer, composer, bloomPass, camera });
-Object.assign(window.__hs, { renderer, composer, bloomPass, volumetricPass, camera, scene }); // debug / benchmark
+Object.assign(window.__hs, { renderer, composer, bloomPass, volumetricPass, camera, scene, controls, floorReflection }); // debug / benchmark
 
 // hs:scene (detail = sceneConfig): reconstruiește scena și repornește player-ul pe show-ul curent.
 function loadScene(cfg) {
@@ -142,8 +170,12 @@ function loadScene(cfg) {
   }
   lab?.reset();
   sceneApi.dispose();
-  sceneApi = buildScene(cfg, scene);
+  sceneApi = buildScene(cfg, scene, { reflection: floorReflection });
+  envMap.dispose();
+  envMap = buildNightEnvironment(renderer, cfg.palette);
+  sceneApi.setEnvironment(envMap.texture);
   window.__hs.sceneApi = sceneApi;
+  cine.setScene(sceneApi);
   atmosphere.hazeDensity = cfg.haze?.density ?? atmosphere.hazeDensity;
   volumetricPass.setBeams(sceneApi.beams);
   applyQuality(qualityName);
@@ -199,6 +231,11 @@ function applyQuality(name) {
   volumetricPass.setQuality(q, fx);
   beamsRendered = sceneApi.setBeamBudget(q.beamBudget);
   sceneApi.setSurfaceLights(q.surfaceLights);
+  sceneApi.setScreenLights(q.screenLights);
+  floorReflection.setQuality(q.reflection);
+  if (composer.renderTarget1.samples !== q.msaa) {
+    for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.samples = q.msaa; rt.dispose(); }
+  }
   bloomPass.enabled = q.bloom;
   bloomScale = q.bloomScale ?? 1; // bloom-ul NU scade cu fx: la rezoluție mică panourile mici pierd strălucirea
   if (!isExportMode()) {
@@ -230,6 +267,7 @@ window.addEventListener('resize', () => {
 window.addEventListener('keydown', (e) => {
   if (e.target.closest?.('input, textarea, .lil-gui')) return;
   if (CAMERAS[e.key]) setCamera(e.key);
+  if (e.key === 'c' || e.key === 'C') setCinematic(true); // înapoi la camera cinematică
   // P (și Q, compatibilitate): HIGH → MEDIUM → LOW → HIGH, cu un indicator scurt.
   if (e.key === 'p' || e.key === 'P' || e.key === 'q' || e.key === 'Q') {
     if (bench?.running) return; // benchmark-ul controlează calitatea
@@ -408,6 +446,8 @@ let fpsFrames = 0;
 let fpsLast = performance.now();
 let fps = 0;
 let prevNow = NaN;
+const drawSize = new THREE.Vector2();
+const reflSize = new THREE.Vector2();
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -419,14 +459,19 @@ function frame(now) {
     sampleDt += (d - sampleDt) * 0.05;
   }
   prevNow = now;
-  controls.update();
+  if (cinematicActive()) controls.target.copy(cine.update(songT, camera)); // același timp ca luminile
+  else controls.update();
   const benchState = bench ? bench.update(sampleDt) : 'idle';
   const labState = lab ? lab.update(sampleDt) : 'idle';
   if (labState === 'expired' || benchState === 'expired') player?.invalidate(); // starea show-ului, imediat
   if (labState !== 'active' && benchState !== 'active') player?.update(songT, { sampleDt }); // înainte de randare
   testAnimate?.(t, sceneApi);
+  sceneApi.updateScreens(songT); // conținutul ecranelor: același timp ca luminile
   sceneApi.beams.update(t, atmosphere);
+  renderer.getDrawingBufferSize(drawSize);
+  if (drawSize.x !== reflSize.x || drawSize.y !== reflSize.y) { reflSize.copy(drawSize); floorReflection.setSize(drawSize.x, drawSize.y); }
   bench?.beforeRender();
+  floorReflection.render(renderer, scene, camera); // înainte de scenă: podeaua citește textura în același cadru
   composer.render();
   bench?.afterRender(now);
   afterRender();

@@ -84,6 +84,9 @@ export const QUALITY_PRESETS = {
     bloom: true,
     bloomScale: 1,       // rezoluția bloom-ului față de canvas (UnrealBloomPass lucrează oricum la ½ din ea)
     beamBudget: null,    // null = toate fasciculele volumetrice
+    msaa: 4,             // eșantioane MSAA pe target-ul scenei (zăbrelele truss-ului nu sclipesc)
+    screenLights: true,  // lumina ecranelor pe scenă (RectAreaLight)
+    reflection: { mode: 'full', resolution: 0.5, blur: 1 }, // podea: toată scena se reflectă (B), ½ rezoluție
   },
   medium: {
     label: 'MEDIUM',
@@ -98,6 +101,9 @@ export const QUALITY_PRESETS = {
     bloom: true,
     bloomScale: 0.5,
     beamBudget: null,
+    msaa: 2,             // DPR 1,5 + 2 eșantioane: zăbrelele nu sclipesc, la jumătate din cost
+    screenLights: 'merged', // o singură RectAreaLight pentru toate ecranele (HIGH: câte una pe ecran)
+    reflection: { mode: 'emissive', resolution: 0.35, blur: 1 }, // doar sursele și ecranele (A)
   },
   low: {
     label: 'LOW',
@@ -112,6 +118,9 @@ export const QUALITY_PRESETS = {
     bloom: true,
     bloomScale: 0.35,    // bloom ieftin: păstrează strălucirea lentilelor
     beamBudget: 12,      // maxim 12 fascicule volumetrice randate (selecție simetrică, fixă)
+    msaa: 0,
+    screenLights: false,
+    reflection: { mode: 'emissive', resolution: 0.2, blur: 1.3 },
   },
 };
 export const QUALITY_ORDER = ['high', 'medium', 'low'];

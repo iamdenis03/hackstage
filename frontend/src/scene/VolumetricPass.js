@@ -58,6 +58,10 @@ const COMPOSITE_VERT = /* glsl */ `
   void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
 
+// Obiectele subțiri (zăbrelele truss-ului) stau pe stratul ăsta: se văd normal, dar nu intră în depth
+// prepass-ul fasciculelor (n-ar ocluda vizibil nimic și costă mult: mii de triunghiuri mici).
+export const NO_DEPTH_LAYER = 2;
+
 export class VolumetricPass extends Pass {
   constructor(scene, camera, beams) {
     super();
@@ -142,9 +146,12 @@ export class VolumetricPass extends Pass {
     scene.background = null;
     scene.fog = null;
     scene.overrideMaterial = this.depthMaterial;
+    const layerMask = camera.layers.mask;
+    camera.layers.disable(NO_DEPTH_LAYER);
     renderer.setRenderTarget(this.depthTarget);
     renderer.clear(true, true, false);
     renderer.render(scene, camera);
+    camera.layers.mask = layerMask;
     scene.overrideMaterial = null;
     scene.background = bg;
     scene.fog = fog;
