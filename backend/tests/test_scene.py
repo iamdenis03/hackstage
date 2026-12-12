@@ -59,6 +59,24 @@ def test_templates_valid(stage, layout, density):
     assert sum(f["type"] == "beam" for f in scene["fixtures"]) <= MAX_BEAMS
 
 
+def test_festival_fan_points_up():
+    """festival-main: beam-urile bat în sus, în evantai simetric; față spre exterior, spate încrucișat spre centru."""
+    scene = build_scene("x", {**GOOD, "stageType": "festival-main", "lightDensity": "high"})
+    beams = {g: sorted((f for f in scene["fixtures"] if f["group"] == g), key=lambda f: f["position"][0])
+             for g in ("front", "back")}
+    for g, fs in beams.items():
+        assert all(f["tilt"] > 30 for f in fs), g                      # spre cer
+        assert fs[0]["pan"] == -fs[-1]["pan"] != 0, g                  # simetric
+    assert beams["front"][-1]["pan"] > 0   # marginea din dreapta (+X) → spre +X: deschis
+    assert beams["back"][-1]["pan"] < 0    # marginea din dreapta → spre centru: încrucișat
+
+
+@pytest.mark.parametrize("stage", ["club-small", "stage-medium"])
+def test_indoor_beams_unchanged(stage):
+    scene = build_scene("x", {**GOOD, "stageType": stage})
+    assert all(f["pan"] == 0 for f in scene["fixtures"] if f["type"] == "beam")
+
+
 def test_no_key_fallback(api, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(llm, "_client", lambda: pytest.fail("a apelat API-ul fără cheie"))
