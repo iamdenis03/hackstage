@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { effectiveLevel, layerEnabled, baseBeamSet } from './layers.js';
+import {
+  effectiveLevel, layerEnabled, baseBeamSet, chaseSteps, chaseStep, blockForLevel, pickIndex,
+  CHASE_PATTERNS, MOTION_SHAPES, sectionPalette,
+} from './layers.js';
 
 // Cue player (T3 + T4). Starea luminilor = f(songTime, show, mod, siguranță, perioada de eșantionare).
 // Nicio stare temporală între frame-uri (fără delta time, timere, numărare de frame-uri): seek, pauză,
@@ -49,6 +52,10 @@ const STROBE_DUTY = 0.2;
 const GRID_EPS = 0.001;       // beat-urile sunt rotunjite la ms în JSON
 const SAFE_MATCH_EPS = 0.006; // potrivirea unei grile cu grila sigură (s)
 const CUT_EPS = 0.002;        // un cue care începe pe startul unui drop = tăietură (N5)
+const MOTION_TILT = 12;       // grade: tilt-ul adăugat de stratul de mișcare 2D (elipsă / opt)
+const FAN_TILT = 8;           // grade: „respirația” pe tilt a evantaiului
+const LOW_MAX_SPEED = 0.5;    // cicluri/măsură: mișcarea în secțiunile `low`
+const mod = (a, n) => ((a % n) + n) % n;
 const EFFECT_RANK = { pulse: 0, sweep: 1, strobe: 2, color: 3, blackout: 4 };
 const KNOWN = new Set(Object.keys(EFFECT_RANK));
 const GROUP_PHASE = { front: 0, back: Math.PI / 2, sides: Math.PI, floor: 0 };
@@ -200,10 +207,36 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
   }
 
   // ---- secțiuni: energia (straturi) și start-urile de drop (tăieturi permise, N5) ----
+  // Pe fiecare secțiune: primul downbeat, numărul de măsuri, blocurile de 4 măsuri și pattern-urile lor (precalculate:
+  // în frame nu se alocă nimic). Mediu folosește pattern-ul blocului par (ține 8 măsuri) = subset al lui Intens.
+  const downbeatsArr = grids.downbeat;
   const sectionById = new Map();
   for (const s of Array.isArray(showCues?.sections) ? showCues.sections : []) {
-    if (s && typeof s.id === 'string' && Number.isFinite(s.start) && Number.isFinite(s.end)) sectionById.set(s.id, s);
+    if (!(s && typeof s.id === 'string' && Number.isFinite(s.start) && Number.isFinite(s.end))) continue;
+    let first = -1;
+    for (let i = 0; i < downbeatsArr.length; i++) if (downbeatsArr[i] >= s.start - 0.001) { first = i; break; }
+    if (first >= 0 && downbeatsArr[first] >= s.end) first = -1;
+    let nBars = 0;
+    if (first >= 0) while (first + nBars < downbeatsArr.length && downbeatsArr[first + nBars] < s.end) nBars++;
+    const nBlocks = Math.max(1, Math.ceil(nBars / 4));
+    const pat = (salt, count) => ({
+      mediu: Int8Array.from({ length: nBlocks }, (_, b) => pickIndex(s.id + salt, blockForLevel(b, 'mediu'), count)),
+      intens: Int8Array.from({ length: nBlocks }, (_, b) => pickIndex(s.id + salt, b, count)),
+    });
+    sectionById.set(s.id, {
+      id: s.id, type: s.type, start: s.start, end: s.end, energyLevel: s.energyLevel, first, nBars, nBlocks,
+      blockBp: Float64Array.from({ length: nBlocks }, (_, b) => beatPos(b === 0 || first < 0 ? s.start : downbeatsArr[first + 4 * b])),
+      chase: pat('', CHASE_PATTERNS.length), shape: pat(':m', MOTION_SHAPES.length),
+    });
   }
+  // Măsura curentă în secțiune (0 = prima), -1 înainte de primul downbeat sau fără downbeat-uri.
+  function sectionBar(info, t) {
+    if (!info || info.first < 0) return -1;
+    const i = lastIndexAtOrBefore(downbeatsArr, t);
+    return i < info.first ? -1 : Math.min(i - info.first, info.nBars - 1);
+  }
+  const blockOf = (info, bar) => (bar < 0 ? 0 : Math.min(Math.floor(bar / 4), info.nBlocks - 1));
+  const levelKey = (level) => (level === 'mediu' ? 'mediu' : 'intens');
   const dropStarts = [...sectionById.values()].filter((s) => s.type === 'drop').map((s) => s.start);
   const isDropStart = (time) => dropStarts.some((d) => Math.abs(d - time) <= CUT_EPS);
 
@@ -252,6 +285,16 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
     };
     // Indexul i al corpului în grup (sweep): ordinea de patch, doar corpurile care se mișcă. Stabil la seek/show nou.
     for (const m of ['strict', 'preview']) cue.targets[m].forEach((ch, k) => { cue.order[m][ch] = k; });
+    // Rangul după x (chase, split de culoare): separat pentru corpuri și pentru ecrane.
+    const byX = (kind) => Array.from(cue.targets.preview).filter((i) => channels[i].kind === kind)
+      .sort((a, b) => channels[a].position[0] - channels[b].position[0] || a - b);
+    cue.fxRank = new Int32Array(N).fill(-1);
+    cue.scrRank = new Int32Array(N).fill(-1);
+    const fx = byX('fixture'); fx.forEach((ch, k) => { cue.fxRank[ch] = k; }); cue.fxN = fx.length;
+    const sc = byX('screen'); sc.forEach((ch, k) => { cue.scrRank[ch] = k; }); cue.scrN = sc.length;
+    const firstAt = (g) => (g ? Math.max(0, lastIndexAtOrBefore(g, raw.start - GRID_EPS - 1e-9) + 1) : 0);
+    cue.gridStart = firstAt(cue.grid);
+    cue.halfStart = firstAt(grids['half-beat']);
     if (cue.grid) cue.gridSafe = intersectGrid(cue.grid, safeBeats);
 
     const num = (v, lo, hi, def, name) => {
@@ -272,6 +315,25 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
     cues.push(cue);
   }
   if (warnings.length) console.warn('cuePlayer:', warnings.join('; '));
+
+  // Split de culoare: partenerul culorii unui cue = următoarea culoare din paleta secțiunii (reconstituită din cue-uri).
+  const rawCues = Array.isArray(showCues?.cues) ? showCues.cues : [];
+  for (const cue of cues) {
+    cue.hasPartner = false;
+    if (!cue.section || (cue.effect !== 'pulse' && cue.effect !== 'color')) continue;
+    const pal = sectionPalette(rawCues, cue.section.id);
+    if (pal.length < 2) continue;
+    const i = pal.indexOf(cue.hex);
+    const partner = new THREE.Color(pal[i < 0 ? 0 : (i + 1) % pal.length]);
+    if (partner.getHexString() === cue.hex.slice(1)) continue;
+    cue.hasPartner = true;
+    cue.pr = partner.r; cue.pg = partner.g; cue.pb = partner.b;
+  }
+  const beamChannels = Int32Array.from(fixtureChannels.filter((i) => channels[i].type === 'beam'));
+  // Pulse/sweep sortate după end (pentru endBlend). Un cue care se termină pe startul unui drop nu se estompează.
+  const endCues = cues.filter((c) => c.effect === 'pulse' || c.effect === 'sweep').sort((a, b) => a.end - b.end);
+  for (const c of endCues) c.endCut = isDropStart(c.end);
+  const endTimes = Float64Array.from(endCues, (c) => c.end);
 
   // Ordine stabilă, independentă de array: start, intensitate, efect, id. Folosită pentru culoare și straturile de sweep.
   cues.sort((a, b) => a.start - b.start || a.intensity - b.intensity
@@ -364,9 +426,9 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
   const screenScratch = { brightness: 0, color: null };
   let lastT = NaN;
 
-  function envelope(cue, t, m, safe) {
+  function envelope(cue, t, m, safe, gridOverride = null) {
     if (cue.sync === 'free') return 1; // fără grilă = nivel constant
-    const grid = safe ? cue.gridSafe : cue.grid;
+    const grid = gridOverride ?? (safe ? cue.gridSafe : cue.grid);
     if (!grid || grid.length === 0) return 0;
     const i = lastIndexAtOrBefore(grid, t);
     let env = 0;
@@ -424,12 +486,40 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
     return r >= 1 ? 0 : win * (1 - smooth01(r)); // revenire de un beat spre orientarea de dedesubt
   }
 
-  function sweepPan(cue, ch, t, m) {
+  // Faza sweep-ului pentru corpul ch, în cicluri (formula din card: speed·(t − start)/barLen + i·phaseSpread).
+  function sweepPhase(cue, ch, t, m, speed = cue.speed) {
     const phase = options.sweepClock === 'grid'
-      ? cue.speed * (beatPos(t) - cue.bpStart) / 4
-      : cue.speed * (t - cue.start) / barLenBpm; // cardul: speed·(t − start)/barLen
-    const amp = (cue.range / 2) * (m === 'preview' && options.reducedMotion ? 0.5 : 1);
-    return channels[ch].basePan + amp * Math.sin(2 * Math.PI * (phase + cue.order[m][ch] * cue.phaseSpread));
+      ? speed * (beatPos(t) - cue.bpStart) / 4
+      : speed * (t - cue.start) / barLenBpm;
+    return phase + cue.order[m][ch] * cue.phaseSpread;
+  }
+  function sweepPan(cue, ch, t, m, speed = cue.speed, ampMul = 1) {
+    const amp = (cue.range / 2) * ampMul * (m === 'preview' && options.reducedMotion ? 0.5 : 1);
+    return channels[ch].basePan + amp * Math.sin(2 * Math.PI * sweepPhase(cue, ch, t, m, speed));
+  }
+
+  // Mișcare 2D (Mediu+): forma de pe blocul curent (elipsă / opt / evantai), amestecată 2 beat-uri cu cea de pe
+  // blocul anterior. Scrie în motion.tilt (grade adăugate) și motion.amp (multiplicatorul amplitudinii de pan).
+  const motion = { tilt: 0, amp: 1 };
+  function shapeAt(shape, phase, barPhase, out, w) {
+    const name = MOTION_SHAPES[shape];
+    if (name === 'ellipse') { out.tilt += w * MOTION_TILT * Math.cos(2 * Math.PI * phase); out.amp += w; }
+    else if (name === 'eight') { out.tilt += w * MOTION_TILT * Math.sin(4 * Math.PI * phase); out.amp += w; }
+    else { out.tilt += w * FAN_TILT * Math.sin(2 * Math.PI * barPhase); out.amp += w * (0.6 + 0.4 * Math.sin(2 * Math.PI * barPhase)); }
+  }
+  function motionAt(cue, ch, t, m, level, speed) {
+    const info = cue.section;
+    const phase = sweepPhase(cue, ch, t, m, speed);
+    const bp = beatPos(t);
+    const barPhase = (bp - cue.bpStart) / 4;
+    motion.tilt = 0; motion.amp = 0;
+    if (!info) { shapeAt(0, phase, barPhase, motion, 1); return motion; }
+    const block = blockOf(info, sectionBar(info, t));
+    const shapes = info.shape[levelKey(level)];
+    const x = block > 0 ? smooth01((bp - info.blockBp[block]) / 2) : 1;
+    shapeAt(shapes[block], phase, barPhase, motion, x);
+    if (x < 1) shapeAt(shapes[block - 1], phase, barPhase, motion, 1 - x);
+    return motion;
   }
 
   function idle(ch, t, m, st) {
@@ -448,6 +538,37 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
   function colorFade(cue, t) {
     const bp = beatPos(t);
     return (cue.cut ? 1 : smooth01(bp - cue.bpStart)) * (cue.fadeOut ? smooth01(cue.bpEnd - bp) : 1);
+  }
+
+  // Split de culoare (Intens): corpurile cu rangul de aceeași paritate ca blocul iau culoarea parteneră; la schimbarea
+  // blocului (paritățile se inversează) și la intrarea cue-ului, crossfade de 1 beat (N1).
+  function splitColor(cue, ch, t, level, safe, out) {
+    if (!cue.hasPartner || safe || cue.fxRank[ch] < 0 || cue.fxN < 2) return;
+    const info = cue.section;
+    if (!layerEnabled('colorSplit', level, info.energyLevel, bpm)) return;
+    const bp = beatPos(t);
+    const block = blockOf(info, sectionBar(info, t));
+    const parity = cue.fxRank[ch] % 2;
+    let f = parity === block % 2 ? 1 : 0; // fără closure: în frame nu se alocă nimic
+    if (block > 0) { const prev = 1 - f; f = prev + (f - prev) * smooth01(bp - info.blockBp[block]); }
+    if (!cue.cut) f *= smooth01(bp - cue.bpStart);
+    if (f <= 0) return;
+    out[0] += (cue.pr - out[0]) * f; out[1] += (cue.pg - out[1]) * f; out[2] += (cue.pb - out[2]) * f;
+  }
+
+  // N1 la ieșire: un pulse/sweep care tocmai s-a terminat peste un cue mai vechi (care redevine culoarea canalului)
+  // se stinge în culoare pe 1 beat, în loc să sară. Pe startul unui drop: tăietură.
+  function endBlend(winner, ch, t, out) {
+    const bp = beatPos(t);
+    let j = lastIndexAtOrBefore(endTimes, t);
+    for (; j >= 0; j--) {
+      const e = endCues[j];
+      if (bp - e.bpEnd >= 1) break;
+      if (e.prio <= winner.prio || !targetsHas(e, 'preview', ch) || e.endCut) continue;
+      const x = smooth01(bp - e.bpEnd);
+      out[0] = e.cr + (out[0] - e.cr) * x; out[1] = e.cg + (out[1] - e.cg) * x; out[2] = e.cb + (out[2] - e.cb) * x;
+      return;
+    }
   }
 
   // Evaluarea completă într-o stare (fără efecte secundare asupra scenei).
@@ -475,11 +596,33 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
           break;
         case 'pulse':
           if (active) {
+            // Chase (Mediu+): corpurile lovesc pe rând, pe grila cue-ului (Subdiviziune: half-beat pentru cue-urile pe
+            // beat). Chase-ul pe ecrane (Intens): stânga → dreapta. Altfel pulsul rămâne la unison.
+            const info = cue.section;
+            const energy = info?.energyLevel;
+            const chaseOn = layered && !safe && cue.grid !== null && cue.fxN >= 3 && layerEnabled('chase', level, energy, bpm);
+            const scrOn = layered && !safe && cue.grid !== null && cue.scrN >= 3 && layerEnabled('screenChase', level, energy, bpm);
+            const sub = chaseOn && cue.sync === 'beat' && layerEnabled('subdivision', level, energy, bpm);
             const v = cue.intensity * envelope(cue, t, m, safe);
+            const vFx = sub ? cue.intensity * envelope(cue, t, m, safe, grids['half-beat']) : v;
+            let pat = '';
+            let relFx = 0;
+            let relScr = 0;
+            if (chaseOn) {
+              pat = CHASE_PATTERNS[info ? info.chase[levelKey(level)][blockOf(info, sectionBar(info, t))] : 0];
+              relFx = sub ? lastIndexAtOrBefore(grids['half-beat'], t) - cue.halfStart : lastIndexAtOrBefore(cue.grid, t) - cue.gridStart;
+            }
+            if (scrOn) relScr = lastIndexAtOrBefore(cue.grid, t) - cue.gridStart;
             for (let k = 0; k < tg.length; k++) {
               const ch = tg[k];
-              if (v > st.level[ch]) st.level[ch] = v; // HTP
-              st.colorCue[ch] = c;                    // start mai recent (sau egalitate rezolvată în sortare) câștigă
+              let val = v;
+              if (chaseOn && cue.fxRank[ch] >= 0) {
+                val = chaseStep(pat, cue.fxRank[ch], cue.fxN) === mod(relFx, chaseSteps(pat, cue.fxN)) ? vFx : 0;
+              } else if (scrOn && cue.scrRank[ch] >= 0) {
+                val = chaseStep('lr', cue.scrRank[ch], cue.scrN) === mod(relScr, chaseSteps('lr', cue.scrN)) ? v : 0;
+              }
+              if (val > st.level[ch]) st.level[ch] = val; // HTP
+              st.colorCue[ch] = c;                        // start mai recent (sau egalitate rezolvată în sortare) câștigă
             }
           }
           break;
@@ -495,6 +638,9 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
         case 'sweep': {
           const v = active ? cue.intensity * envelope(cue, t, m, safe) : 0;
           const w = sweepWeight(cue, t, m);
+          const energy = cue.section?.energyLevel;
+          const motionOn = layered && layerEnabled('motion2d', level, energy, bpm);
+          const speed = motionOn && energy === 'low' ? Math.min(cue.speed, LOW_MAX_SPEED) : cue.speed;
           for (let k = 0; k < tg.length; k++) {
             const ch = tg[k];
             if (active) {
@@ -502,7 +648,13 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
               st.colorCue[ch] = c;
             }
             if (w > 0) {
-              st.pan[ch] += (sweepPan(cue, ch, t, m) - st.pan[ch]) * w; // strat peste repaus / sweep-urile anterioare
+              if (motionOn) {
+                const mo = motionAt(cue, ch, t, m, level, speed);
+                st.pan[ch] += (sweepPan(cue, ch, t, m, speed, mo.amp) - st.pan[ch]) * w;
+                st.tilt[ch] += (channels[ch].baseTilt + mo.tilt - st.tilt[ch]) * w;
+              } else {
+                st.pan[ch] += (sweepPan(cue, ch, t, m) - st.pan[ch]) * w; // strat peste repaus / sweep-urile anterioare
+              }
               st.owner[ch] = c;
             }
           }
@@ -515,6 +667,16 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
             const ch = tg[k];
             if (v > st.strobe[ch]) { st.strobe[ch] = v; st.strobeCue[ch] = c; }
           }
+          // Rafale (Intens, energie high): în ultima măsură a fiecărui bloc de 4, strobe-ul cue-ului și pe beam-uri.
+          if (v > 0 && layered && !safe && layerEnabled('bursts', level, cue.section?.energyLevel, bpm)) {
+            const bar = sectionBar(cue.section, t);
+            if (bar >= 0 && bar % 4 === 3) {
+              for (let k = 0; k < beamChannels.length; k++) {
+                const ch = beamChannels[k];
+                if (v > st.strobe[ch]) { st.strobe[ch] = v; st.strobeCue[ch] = c; }
+              }
+            }
+          }
           break;
         }
         default:
@@ -524,7 +686,12 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
     for (let ch = 0; ch < N; ch++) {
       // Culoarea de dedesubt (istoria culorii), apoi flash-ul de strobe doar cât câștigă HTP.
       if (st.colorCue[ch] >= 0) {
-        cueColorAt(cues[st.colorCue[ch]], ch, t, m, tmp);
+        const cc = cues[st.colorCue[ch]];
+        cueColorAt(cc, ch, t, m, tmp);
+        if (layered) {
+          splitColor(cc, ch, t, level, safe, tmp);
+          endBlend(cc, ch, t, tmp);
+        }
         st.r[ch] = tmp[0]; st.g[ch] = tmp[1]; st.b[ch] = tmp[2];
       } else {
         const bc = channels[ch].baseColor;
