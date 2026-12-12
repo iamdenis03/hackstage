@@ -3,11 +3,12 @@
 //   'hs:scene' {detail: sceneConfig}
 //   'hs:track' {detail: {trackId, audioUrl}}   — înainte de primul 'hs:show' pentru melodia nouă
 //   'hs:show'  {detail: showCues}
-// Secțiunea Export (D6): video (export/recorder.js) + captură PNG.
+// Secțiunea Export (D6): video (export/recorder.js) + captură PNG; cue sheet CSV din show-ul curent (D7).
 // Ascultă 'hs:error' {detail: {source: 'track' | 'scene' | 'show', message}} (emis de main.js) și îl afișează.
 // Se montează singur la import (`import './ui/panel.js'` în main.js).
 import { setUserOffsetMs, getUserOffsetMs, getTrackDuration } from '../engine/audioEngine.js';
-import { exportVideo, exportPng, cancelExport, pickMimeType } from '../export/recorder.js';
+import { exportVideo, exportPng, cancelExport, pickMimeType, downloadBlob } from '../export/recorder.js';
+import { cueSheetCsv } from '../export/cuesheet.js';
 
 const API = (import.meta.env.VITE_API_BASE || 'http://localhost:8000').replace(/\/+$/, '');
 const DEFAULT_SCENE_ID = 'halo-demo'; // sceneId-ul mock-ului; backend-ul cade pe paleta implicită dacă nu are scena
@@ -16,7 +17,7 @@ const OFFSET_KEY = 'hs:offsetMs';
 const clampOffset = (ms) => Math.max(-150, Math.min(150, Math.round(ms)));
 
 const DEFAULT_TRACK_ID = 'demo'; // public/demo.mp3, încărcat de main.js la primul Play
-const state = { trackId: null, sceneId: DEFAULT_SCENE_ID, busy: false, exporting: false };
+const state = { trackId: null, sceneId: DEFAULT_SCENE_ID, busy: false, exporting: false, show: null };
 
 const CSS = `
 #hs-panel { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 300px; z-index: 20; overflow-y: auto;
@@ -98,6 +99,7 @@ function mountPanel() {
   const exportBtn = el('button', { type: 'button' }, 'Exportă video');
   const cancelBtn = el('button', { type: 'button', hidden: '' }, 'Anulează exportul');
   const pngBtn = el('button', { type: 'button' }, 'Captură PNG');
+  const csvBtn = el('button', { type: 'button' }, 'Cue sheet CSV');
   const exportStatus = el('div', { class: 'hs-status' });
 
   const panel = el('aside', { id: 'hs-panel' },
@@ -114,7 +116,7 @@ function mountPanel() {
     el('section', {},
       el('div', { class: 'hs-row' }, el('label', {}, 'Generat de'), badge),
       metaLine),
-    el('section', {}, el('label', {}, 'Export'), exportBtn, cancelBtn, pngBtn, exportStatus),
+    el('section', {}, el('label', {}, 'Export'), exportBtn, cancelBtn, pngBtn, csvBtn, exportStatus),
   );
   document.body.append(panel);
 
@@ -143,6 +145,7 @@ function mountPanel() {
     const hasTrack = !!state.trackId || getTrackDuration() > 0;
     exportBtn.disabled = state.exporting || state.busy || !hasTrack;
     cancelBtn.hidden = !state.exporting;
+    csvBtn.disabled = !state.show;
   }
 
   // --- 1. Poza ---
@@ -312,6 +315,24 @@ function mountPanel() {
       setStatus(exportStatus, `captura PNG a eșuat: ${err.message}`, true);
     }
   });
+  // Cue sheet-ul = show-ul care rulează acum (ultimul hs:show: reguli, AI sau cache), nu cel din reguli
+  // de pe backend. Show-ul mock de la pornire nu trece prin hs:show, deci butonul așteaptă o melodie.
+  window.addEventListener('hs:show', (e) => {
+    if (Array.isArray(e.detail?.cues)) state.show = e.detail;
+    refreshButtons();
+  });
+  csvBtn.addEventListener('click', () => {
+    if (!state.show) return;
+    try {
+      const name = `${state.show.trackId ?? state.trackId ?? DEFAULT_TRACK_ID}-cuesheet.csv`;
+      downloadBlob(new Blob([cueSheetCsv(state.show)], { type: 'text/csv' }), name);
+      const gen = GENERATOR_LABEL[state.show.generator?.kind] ?? state.show.generator?.kind ?? '?';
+      setStatus(exportStatus, `cue sheet salvat „${name}” · ${state.show.cues.length} cue-uri · ${gen}`);
+    } catch (err) {
+      setStatus(exportStatus, `cue sheet eșuat: ${err.message}`, true);
+    }
+  });
+
   // Butonul de export se activează și după primul Play pe demo.mp3 (main.js îl decodează atunci).
   window.addEventListener('pointerup', refreshButtons);
   window.addEventListener('pointermove', refreshButtons); // decodarea se termină după click; ieftin (doar proprietăți DOM)
