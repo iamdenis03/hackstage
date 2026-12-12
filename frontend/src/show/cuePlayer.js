@@ -277,7 +277,7 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
       bpStart: beatPos(raw.start), bpEnd: beatPos(raw.end),
       targets: { strict: Int32Array.from(route('strict')), preview: Int32Array.from(route('preview')) },
       order: { strict: new Int32Array(N).fill(-1), preview: new Int32Array(N).fill(-1) },
-      startColor: { strict: null, preview: null },
+      startColor: { strict: null, preview: null, intens: null }, // preview = Simplu/Mediu; intens = cu split de culoare
       prio: 0,
       cut: isDropStart(raw.start), // fără crossfade / fade la intrare (N5)
       fadeOut: true,               // color: fade de 1 beat la ieșire, dacă nu continuă alt cue de culoare (vezi mai jos)
@@ -316,6 +316,11 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
   }
   if (warnings.length) console.warn('cuePlayer:', warnings.join('; '));
 
+  // Ordine stabilă, independentă de array: start, intensitate, efect, id. Folosită pentru culoare și straturile de sweep.
+  cues.sort((a, b) => a.start - b.start || a.intensity - b.intensity
+    || EFFECT_RANK[a.effect] - EFFECT_RANK[b.effect] || compareIds(a.id, b.id));
+  cues.forEach((c, i) => { c.prio = i; });
+
   // Split de culoare: partenerul culorii unui cue = următoarea culoare din paleta secțiunii (reconstituită din cue-uri).
   const rawCues = Array.isArray(showCues?.cues) ? showCues.cues : [];
   for (const cue of cues) {
@@ -330,15 +335,11 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
     cue.pr = partner.r; cue.pg = partner.g; cue.pb = partner.b;
   }
   const beamChannels = Int32Array.from(fixtureChannels.filter((i) => channels[i].type === 'beam'));
-  // Pulse/sweep sortate după end (pentru endBlend). Un cue care se termină pe startul unui drop nu se estompează.
-  const endCues = cues.filter((c) => c.effect === 'pulse' || c.effect === 'sweep').sort((a, b) => a.end - b.end);
+  // Pulse/sweep sortate după end, apoi prioritate (pentru endBlend: la end-uri egale, cel afișat e ultimul). Un cue care se termină pe startul unui drop nu se estompează.
+  const endCues = cues.filter((c) => c.effect === 'pulse' || c.effect === 'sweep').sort((a, b) => a.end - b.end || a.prio - b.prio);
   for (const c of endCues) c.endCut = isDropStart(c.end);
   const endTimes = Float64Array.from(endCues, (c) => c.end);
-
-  // Ordine stabilă, independentă de array: start, intensitate, efect, id. Folosită pentru culoare și straturile de sweep.
-  cues.sort((a, b) => a.start - b.start || a.intensity - b.intensity
-    || EFFECT_RANK[a.effect] - EFFECT_RANK[b.effect] || compareIds(a.id, b.id));
-  cues.forEach((c, i) => { c.prio = i; });
+  const tmp2 = new Float32Array(3);
 
   // ---- istoria culorii (precalculată, pe mod): culoarea de start a fiecărei tranziții ----
   // = culoarea rezolvată a corpului chiar înainte de start (dacă o tranziție anterioară e întreruptă, culoarea
@@ -351,8 +352,9 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
   }
   // Preview: pulse/sweep intră cu crossfade de 1 beat (N1); color își păstrează transitionBeats, minimum 1 beat.
   // Pe startul unui drop: tăietură (N5). Strict: formulele din card, literal.
-  function cueColorAt(cue, ch, t, m, out) {
-    const sc = cue.startColor[m];
+  const startKey = (m, level) => (m === 'strict' ? 'strict' : level === 'intens' ? 'intens' : 'preview');
+  function cueColorAt(cue, ch, t, m, out, level = 'simplu') {
+    const sc = cue.startColor[startKey(m, level)];
     let a;
     if (cue.effect === 'color') {
       const tb = m === 'preview' && !cue.cut ? Math.max(1, cue.transitionBeats) : cue.transitionBeats;
@@ -393,17 +395,37 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
     cue.fadeOut = !cues.some((o) => o !== cue && o.effect === 'color' && Math.abs(o.start - cue.end) <= CUT_EPS
       && Array.from(cue.targets.preview).some((ch) => targetsHas(o, 'preview', ch)));
   }
-  for (const cue of cues) {
-    if (cue.effect !== 'color' && cue.effect !== 'pulse' && cue.effect !== 'sweep') continue;
-    for (const m of ['strict', 'preview']) {
-      const sc = new Float32Array(3 * N);
-      for (const ch of cue.targets[m]) {
-        resolveColorStatic(ch, cue.start - 1e-6, m, tmp);
-        sc[3 * ch] = tmp[0]; sc[3 * ch + 1] = tmp[1]; sc[3 * ch + 2] = tmp[2];
+  // Culoarea de start a fiecărei tranziții = culoarea AFIȘATĂ chiar înainte de start, pe fiecare variantă:
+  // strict (literal), preview (Simplu/Mediu: + estomparea la ieșire), intens (+ split de culoare).
+  // Se calculează după endCues/partenerii de culoare (mai jos), în ordinea startului.
+  function precomputeStartColors() {
+    for (const cue of cues) {
+      if (cue.effect !== 'color' && cue.effect !== 'pulse' && cue.effect !== 'sweep') continue;
+      for (const key of ['strict', 'preview', 'intens']) {
+        const m = key === 'strict' ? 'strict' : 'preview';
+        const sc = new Float32Array(3 * N);
+        for (const ch of cue.targets[m]) {
+          if (key === 'strict') resolveColorStatic(ch, cue.start - 1e-6, m, tmp);
+          else resolveColorFull(ch, cue.start - 1e-6, key === 'intens' ? 'intens' : 'simplu', tmp);
+          sc[3 * ch] = tmp[0]; sc[3 * ch + 1] = tmp[1]; sc[3 * ch + 2] = tmp[2];
+        }
+        cue.startColor[key] = sc;
       }
-      cue.startColor[m] = sc;
     }
   }
+  function resolveColorFull(ch, t, level, out) {
+    let win = null;
+    for (const cue of cues) {
+      if (cue.start > t) break;
+      if (colorCandidate(cue, t, 'preview') && targetsHas(cue, 'preview', ch)) win = cue;
+    }
+    if (win) {
+      cueColorAt(win, ch, t, 'preview', out, level);
+      splitColor(win, ch, t, level, false, out);
+    } else { const b = channels[ch].baseColor; out[0] = b.r; out[1] = b.g; out[2] = b.b; }
+    endBlend(win ? win.prio : -1, ch, t, level, out);
+  }
+  precomputeStartColors(); // aici: după măști, endCues și partenerii de culoare
 
   // ---- stare pe canal (buffere reutilizate: fără alocări în frame) ----
   function makeState() {
@@ -556,17 +578,20 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
     out[0] += (cue.pr - out[0]) * f; out[1] += (cue.pg - out[1]) * f; out[2] += (cue.pb - out[2]) * f;
   }
 
-  // N1 la ieșire: un pulse/sweep care tocmai s-a terminat peste un cue mai vechi (care redevine culoarea canalului)
-  // se stinge în culoare pe 1 beat, în loc să sară. Pe startul unui drop: tăietură.
-  function endBlend(winner, ch, t, out) {
+  // N1 la ieșire: un pulse/sweep care tocmai s-a terminat peste un cue mai vechi sau peste nimic (culoarea de bază)
+  // se stinge pe 1 beat din culoarea pe care o afișa (inclusiv split-ul), în loc să sară. Pe startul unui drop: tăietură.
+  function endBlend(winnerPrio, ch, t, level, out) {
     const bp = beatPos(t);
     let j = lastIndexAtOrBefore(endTimes, t);
     for (; j >= 0; j--) {
       const e = endCues[j];
       if (bp - e.bpEnd >= 1) break;
-      if (e.prio <= winner.prio || !targetsHas(e, 'preview', ch) || e.endCut) continue;
+      if (e.prio <= winnerPrio || !targetsHas(e, 'preview', ch) || e.endCut) continue;
+      const te = e.end - 1e-6;
+      cueColorAt(e, ch, te, 'preview', tmp2, level);
+      splitColor(e, ch, te, level, false, tmp2);
       const x = smooth01(bp - e.bpEnd);
-      out[0] = e.cr + (out[0] - e.cr) * x; out[1] = e.cg + (out[1] - e.cg) * x; out[2] = e.cb + (out[2] - e.cb) * x;
+      out[0] = tmp2[0] + (out[0] - tmp2[0]) * x; out[1] = tmp2[1] + (out[1] - tmp2[1]) * x; out[2] = tmp2[2] + (out[2] - tmp2[2]) * x;
       return;
     }
   }
@@ -687,16 +712,17 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
       // Culoarea de dedesubt (istoria culorii), apoi flash-ul de strobe doar cât câștigă HTP.
       if (st.colorCue[ch] >= 0) {
         const cc = cues[st.colorCue[ch]];
-        cueColorAt(cc, ch, t, m, tmp);
+        cueColorAt(cc, ch, t, m, tmp, level);
         if (layered) {
           splitColor(cc, ch, t, level, safe, tmp);
-          endBlend(cc, ch, t, tmp);
+          endBlend(cc.prio, ch, t, level, tmp);
         }
-        st.r[ch] = tmp[0]; st.g[ch] = tmp[1]; st.b[ch] = tmp[2];
       } else {
         const bc = channels[ch].baseColor;
-        st.r[ch] = bc.r; st.g[ch] = bc.g; st.b[ch] = bc.b;
+        tmp[0] = bc.r; tmp[1] = bc.g; tmp[2] = bc.b;
+        if (layered) endBlend(-1, ch, t, level, tmp);
       }
+      st.r[ch] = tmp[0]; st.g[ch] = tmp[1]; st.b[ch] = tmp[2];
       if (st.strobe[ch] > st.level[ch]) {
         st.level[ch] = st.strobe[ch];
         const sc = cues[st.strobeCue[ch]];

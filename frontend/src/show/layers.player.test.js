@@ -137,3 +137,36 @@ test('netezime: findJumps gol pe un show complet, pe toate cele 3 niveluri', () 
     assert.deepEqual(jumps.slice(0, 5), [], `${level}: ${jumps.length} salturi`);
   }
 });
+
+test('netezime: pulse care se termină fără nimic dedesubt se estompează spre culoarea de bază', () => {
+  const show = makeShow({
+    sections: [{ type: 'build', energyLevel: 'mid', bars: 8 }],
+    cues: [{ fromBar: 0, toBar: 4, group: 'front', effect: 'pulse', sync: 'beat', color: '#0000ff', params: { decay: 0.2 } }],
+  });
+  for (const level of ['simplu', 'intens']) {
+    assert.deepEqual(findJumps(createCuePlayer(show, api()), { complexity: level }).slice(0, 3), [], level);
+  }
+});
+
+test('netezime: cue nou peste un split de culoare pornește din culoarea afișată (Intens)', () => {
+  const show = makeShow({
+    sections: [{ type: 'build', energyLevel: 'mid', bars: 8 }],
+    cues: [
+      { fromBar: 0, toBar: 8, group: 'all', effect: 'pulse', sync: 'beat', color: '#ffc21a', params: { decay: 0.2 } },
+      { fromBar: 0, toBar: 8, group: 'back', effect: 'sweep', sync: 'free', intensity: 0.5, color: '#ff2bd6', params: { range: 40, phaseSpread: 0.2, speed: 0.5 } },
+      { fromBar: 6, toBar: 8, group: 'all', effect: 'pulse', sync: 'beat', color: '#ff2bd6', params: { decay: 0.2 } },
+    ],
+  });
+  assert.deepEqual(findJumps(createCuePlayer(show, api()), { complexity: 'intens' }).slice(0, 3), []);
+});
+
+test('netezime: două cue-uri care se termină deodată — estomparea pornește din cel afișat', () => {
+  const show = makeShow({
+    sections: [{ type: 'drop', energyLevel: 'high', bars: 4 }, { type: 'breakdown', energyLevel: 'low', bars: 4 }],
+    cues: [
+      { section: 0, fromBar: 0, toBar: 4, group: 'all', effect: 'pulse', sync: 'beat', intensity: 1, color: '#ffc21a', params: { decay: 0.2 } },
+      { section: 0, fromBar: 0, toBar: 4, group: 'back', effect: 'sweep', sync: 'beat', intensity: 0.5, color: '#1f4bff', params: { range: 40, phaseSpread: 0.2, speed: 1 } },
+    ],
+  });
+  assert.deepEqual(findJumps(createCuePlayer(show, api()), { complexity: 'simplu' }).slice(0, 3), []);
+});
