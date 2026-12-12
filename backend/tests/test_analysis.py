@@ -90,7 +90,8 @@ def test_expand_clamps_and_fills(analysis):
     show = expand(analysis, plan, {"kind": "llm"})
     assert contracts.errors("show-cues", show) == []
     c = show["cues"][0]
-    assert c["intensity"] == 1.0 and c["params"] == {"rateHz": 15.0}
+    assert c["intensity"] == 1.0 and c["params"] == {"rateHz": 8.0}  # plafonul nostru, sub cei 15 din contract
+    assert c["group"] == "floor"  # strobe pe "all" → mutat pe corpurile strobe
     assert {c["sectionId"] for c in show["cues"]} == {s["id"] for s in analysis["sections"]}
 
 

@@ -40,8 +40,10 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - `frontend/src/show/cuePlayer.js` (T3) — `createCuePlayer(showCues, sceneApi, {mode})`, `update(getSongTime())` în bucla din `main.js`, fără stare între frame-uri. `pulse` + `blackout`; strobe/sweep/color ignorate până la T4. Moduri `strict` (cardul) / `preview` (baseline 13%, exponențială, mișcare pe songTime). `main.js` ascultă o singură dată `hs:scene` (detail = sceneConfig), `hs:track` (detail = {trackId, audioUrl}: stopPlayback + loadTrack, Play așteaptă încărcarea) și `hs:show` (detail = ShowCues), cu reconstruire fără reload. `audioEngine.js` are acum și `pausePlayback`, `resumePlayback`, `seekTo`, `getPlaybackPosition`, `getClockInfo`. Ceasul live folosește `getOutputTimestamp()` (rezervă `outputLatency`): latența se scade o singură dată. `buildScene` are curba de dimmer (square law) și `baseColor` pe fiecare corp. Dev: `?hud`/H, `?mode=strict`/M, `?t=`, spațiu, R, ←/→, `,` `.` `/` pentru offset.
 - `frontend/src/ui/panel.js` (D5) — panou lateral DOM + fetch, montat din `main.js` cu `import './ui/panel.js'`: poză → `/api/scene-from-photo` → `hs:scene`; melodie → `/api/analyze-track` → `hs:track` {trackId, audioUrl = `${API}/media/{trackId}{ext}`} apoi `hs:show`; prompt (≤300) + Generează → `/api/generate-show` → `hs:show`; butoane din `/api/generate-show/cached`; slider −150..+150 ms → `setUserOffsetMs`; indicator AI/reguli/cache + latencyMs/attempts/fallbackReason. API din `VITE_API_BASE` (implicit http://localhost:8000). Fără poză, `sceneId` = `halo-demo`. `main.js` ascultă toate trei (T3).
 
+- `scripts/check.sh` — pytest backend (venv Windows sau macOS) + `npm ci` dacă lipsește `node_modules` + `npm run build`. `.gitattributes`: `*.sh text eol=lf`.
+
 **NU există (trebuie refăcute de la zero, din specificațiile din `PLAN.md`):**
-- `backend/tests/fixtures/` și `scripts/` (`check.sh`, `make_test_track.py`, `make_mocks.py`). Track-ul sintetic e generat de `synth_track()` din `tests/test_analysis.py`.
+- `backend/tests/fixtures/`, `scripts/make_test_track.py`, `scripts/make_mocks.py`. Track-ul sintetic e generat de `synth_track()` din `tests/test_analysis.py`.
 - `frontend/src/export/recorder.js` (Denis).
 - `backend/media/` se creează la pornirea serverului (nu e în `.gitignore`). `backend/cache/` se creează la prima analiză.
 
@@ -81,6 +83,8 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - (D5) Testat cu Playwright pe localhost:5173, backend fără cheie și cache în tmp: poză → `hs:scene` (reguli, `no_api_key`), wav sintetic → `hs:track` + `hs:show` în ~11 s (analiza), `/media/demo-synth.wav` se descarcă din 5173 (CORS ok), butonul din cache → `hs:show` cu `cache` în ~250 ms, offset −40 ajunge în `getUserOffsetMs()`, backend oprit → mesaj de eroare în panou. LLM-ul real și efectul vizual/sonor NU sunt verificate (vezi „Neverificat”).
 - (D5) Fallback-ul pe reguli nu intră în cache, deci fără cheie lista „Prompturi salvate” rămâne goală. Butoanele apar doar după o generare reușită cu LLM-ul.
 - (D5) `backend/media/` primește fișierul urcat și nu e în `.gitignore`. Nu-l adăuga în commit-uri.
+- (feedback T4) `expand` mută orice cue `strobe` pe grupul `floor` (corpurile strobe), oricum l-ar pune LLM-ul, iar `rateHz` e plafonat la 8 (contractul permite 15; WCAG pune pragul la 3 flash-uri/s pe suprafață mare). „Strobe doar pe bucăți scurte” NU se poate cere LLM-ului: cue-ul ține toată secțiunea, deci e treaba T4 (renderer). Sweep: regulă în `PLAN_SYSTEM` + `RULES` pe front/back; `sides` (2 wash-uri) doar color/pulse.
+- (feedback T4) Panoul ține offset-ul în `localStorage` și ascultă `hs:error`; `main.js` încă NU emite `hs:error` (de cerut lui Teodor).
 - (limite) Upload-ul nu costă credite (doar librosa); creditele se duc la Generează și la poză. Protecții: melodie > 10 min → 413 (durata citită din header în ~2 s pe un mp3 de 1 h), > 16 secțiuni sau > 10 min → show din reguli fără apel, max 150 apeluri API/zi (`backend/cache/llm-budget.json`). Peste limită meta spune `llm_error`: dacă vrem `limit` în enum-ul `fallbackReason`, schimbarea e de mână în contract. Limita reală de bani se pune din Anthropic Console (spend limit pe workspace).
 
 ## Neverificat (de bifat de om)
@@ -93,6 +97,8 @@ Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n
 - [ ] Al doilea click pe același prompt → indicator „cache” instant.
 - [ ] Slider-ul de offset se vede imediat (pornești de la −80 ms, valoarea lui Teodor).
 - [ ] Wi-Fi oprit → prompturile din cache și poza din cache merg în continuare.
+- [ ] Eroare de audio afișată în panou: merge doar după ce `main.js` emite `hs:error` (testat doar cu un eveniment simulat).
+- [ ] Offset-ul reglat rămâne după reload (testat în panoul Browser, nu în Chrome-ul de demo).
 - [ ] Panoul (300 px, dreapta) nu acoperă scena la pitch / pe proiector. Dacă o acoperă: trebuie un buton de ascundere (încă nu există).
 
 **Backend / AI (real, nu cu clientul fals)**
@@ -100,6 +106,8 @@ Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n
 - [ ] Poza HALO: clasificare + paletă corecte, apoi intră în cache.
 - [ ] Secțiunile pe melodia de demo arată corect (`python -m app.audio_analysis melodie.mp3`).
 - [ ] Limitele de cost din UI: melodie > 10 min → mesaj 413 în panou; contorul zilnic `backend/cache/llm-budget.json` crește la fiecare apel. (Verificate doar în teste.)
+- [ ] Promptul nou după feedback-ul T4 (strobe doar pe `floor`, ≤ 8 Hz, sweep pe front/back): verificat doar în teste și pe textul promptului, nu pe un răspuns real al LLM-ului.
+- [ ] `./scripts/check.sh` pe Mac-ul lui Teodor (rulat doar pe Windows, în Git Bash).
 - [ ] Spend limit setat în Anthropic Console (singura limită reală de bani).
 
 **Demo / export**

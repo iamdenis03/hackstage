@@ -243,9 +243,10 @@ Rules:
 1. Exactly one entry per input section, with the same sectionId, in the same order as the input. Do not add, skip or merge sections.
 2. Follow the brief literally. Colors it names become the palettes; effects it asks for appear where it says; effects it forbids never appear. If it asks for near-darkness somewhere, use low intensity (0.05-0.2) or "blackout". If it names no colors, use scenePalette.
 3. Contrast: drop sections are the peak (highest intensity, faster sync, more cues, brightest colors); the other sections are clearly calmer. Use energyLevel and meanEnergy to scale intensity.
-4. "strobe" only in drop sections, and never if the brief forbids strobe or asks for something calm or soft.
+4. "strobe" only in drop sections, only on group "floor" (the strobe units), and never if the brief forbids strobe or asks for something calm or soft. Beams keep pulsing during a strobe.
 5. 2 to 4 cues in each drop section; 1 or 2 cues in every other section.
-6. Keep the reply short: no comments, no explanations, no extra keys."""
+6. "sweep" on "front" or "back" (the moving heads). "sides" are wash lights: use them for "color" or "pulse", not "sweep".
+7. Keep the reply short: no comments, no explanations, no extra keys."""
 
 
 def plan_input(analysis: dict, prompt: str, palette: dict) -> dict:
