@@ -66,6 +66,10 @@ let safety = !(params.has('unsafeflash') && window.confirm(
 const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const playerOptions = () => ({ mode: playbackMode, safety, reducedMotion: !!reducedMotionQuery?.matches });
 reducedMotionQuery?.addEventListener?.('change', () => player?.setOptions({ reducedMotion: reducedMotionQuery.matches }));
+// Contractul cu panoul (D5): hs:error {source: 'track' | 'scene' | 'show', message}, afișat în panou.
+function reportError(source, message) {
+  window.dispatchEvent(new CustomEvent('hs:error', { detail: { source, message } }));
+}
 let player = null;
 let currentShow = null;
 let showGeneration = 0;
@@ -73,6 +77,7 @@ let lab = null; // laboratorul de efecte (?debug=effects)
 function loadShow(show) {
   if (!show || !Array.isArray(show.beats) || !Array.isArray(show.cues)) {
     console.error('hs:show: show invalid (lipsesc beats/cues), îl păstrez pe cel curent');
+    reportError('show', 'Show invalid (lipsesc beats/cues); rămâne show-ul anterior.');
     return false;
   }
   currentShow = show;
@@ -122,6 +127,7 @@ registerRenderTarget({ renderer, composer, bloomPass, camera });
 function loadScene(cfg) {
   if (!cfg || !Array.isArray(cfg.fixtures) || !cfg.screens || !cfg.dimensions) {
     console.error('hs:scene: sceneConfig invalid, păstrez scena curentă');
+    reportError('scene', 'Scenă invalidă; rămâne scena anterioară.');
     return false;
   }
   lab?.reset();
@@ -145,6 +151,7 @@ window.addEventListener('hs:track', async (e) => {
   const url = e.detail?.audioUrl;
   if (!url) {
     console.error('hs:track: lipsește audioUrl');
+    reportError('track', 'Lipsește adresa melodiei (audioUrl).');
     return;
   }
   stopPlayback();
@@ -155,6 +162,7 @@ window.addEventListener('hs:track', async (e) => {
     await job;
   } catch (err) {
     console.error(`hs:track: nu pot încărca ${url}`, err);
+    reportError('track', 'Melodia nu se poate încărca; Play va cânta melodia anterioară.');
   } finally {
     if (trackLoading === job) trackLoading = null;
   }

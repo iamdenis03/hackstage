@@ -3,12 +3,15 @@
 //   'hs:scene' {detail: sceneConfig}
 //   'hs:track' {detail: {trackId, audioUrl}}   — înainte de primul 'hs:show' pentru melodia nouă
 //   'hs:show'  {detail: showCues}
+// Ascultă 'hs:error' {detail: {source: 'track' | 'scene' | 'show', message}} (emis de main.js) și îl afișează.
 // Se montează singur la import (`import './ui/panel.js'` în main.js).
 import { setUserOffsetMs, getUserOffsetMs } from '../engine/audioEngine.js';
 
 const API = (import.meta.env.VITE_API_BASE || 'http://localhost:8000').replace(/\/+$/, '');
 const DEFAULT_SCENE_ID = 'halo-demo'; // sceneId-ul mock-ului; backend-ul cade pe paleta implicită dacă nu are scena
 const GENERATOR_LABEL = { llm: 'AI', rules: 'reguli', cache: 'cache' };
+const OFFSET_KEY = 'hs:offsetMs';
+const clampOffset = (ms) => Math.max(-150, Math.min(150, Math.round(ms)));
 
 const state = { trackId: null, sceneId: DEFAULT_SCENE_ID, busy: false };
 
@@ -223,14 +226,31 @@ function mountPanel() {
     refreshButtons();
   }
 
-  // --- 5. Offset ---
-  offsetSlider.value = String(Math.round(getUserOffsetMs()));
-  const showOffset = () => { offsetValue.textContent = `${offsetSlider.value > 0 ? '+' : ''}${offsetSlider.value} ms`; };
+  // --- 5. Offset (ținut minte în localStorage: valoarea reglată în sală rămâne după reload) ---
+  const stored = Number(localStorage.getItem(OFFSET_KEY));
+  if (localStorage.getItem(OFFSET_KEY) !== null && Number.isFinite(stored)) setUserOffsetMs(clampOffset(stored));
+  const syncOffset = () => {
+    const ms = Math.round(getUserOffsetMs());
+    offsetSlider.value = String(clampOffset(ms));
+    offsetValue.textContent = `${ms > 0 ? '+' : ''}${ms} ms`;
+    localStorage.setItem(OFFSET_KEY, String(ms));
+  };
   offsetSlider.addEventListener('input', () => {
     setUserOffsetMs(Number(offsetSlider.value));
-    showOffset();
+    syncOffset();
   });
-  showOffset();
+  // Tastele , . / din main.js schimbă offset-ul direct în audioEngine: keyup vine după keydown-ul lor.
+  window.addEventListener('keyup', (e) => {
+    if (e.key === ',' || e.key === '.' || e.key === '/') syncOffset();
+  });
+  syncOffset();
+
+  // --- Erori din main.js (ex. audioUrl care nu se poate încărca) ---
+  window.addEventListener('hs:error', (e) => {
+    const { source, message } = e.detail ?? {};
+    const target = source === 'track' ? trackStatus : source === 'scene' ? photoStatus : genStatus;
+    setStatus(target, message || 'eroare necunoscută (vezi consola)', true);
+  });
 
   cachedList.replaceChildren(el('span', { class: 'hs-muted' }, 'încarcă întâi o melodie'));
   refreshButtons();

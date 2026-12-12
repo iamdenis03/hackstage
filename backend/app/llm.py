@@ -12,7 +12,9 @@ import json
 import logging
 import os
 import re
+import threading
 import time
+from datetime import date
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -28,6 +30,14 @@ log = logging.getLogger("uvicorn.error")
 MAX_SIDE = 1568
 TIMEOUT_S = 20.0
 API_MEDIA = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "GIF": "image/gif"}
+
+# Protecții de cost. Peste limită → fallback pe reguli, fără apel la API.
+# Contractul nu are un fallbackReason pentru „limită”, deci meta spune "llm_error"; motivul real e în log.
+DAILY_CALLS = int(os.environ.get("HS_LLM_DAILY_CALLS", "150"))  # apeluri API pe zi (retry-urile se numără)
+MAX_LLM_SECTIONS = int(os.environ.get("HS_MAX_LLM_SECTIONS", "16"))
+MAX_TRACK_SEC = float(os.environ.get("HS_MAX_TRACK_SEC", "600"))
+BUDGET_PATH = Path(os.environ.get("HS_CACHE_DIR", Path(__file__).resolve().parents[1] / "cache")) / "llm-budget.json"
+_budget_lock = threading.Lock()
 
 CLASSIFY_SYSTEM = """You classify photos of concert stages for a 3D light-show generator. You classify; you do not measure.
 
@@ -101,9 +111,26 @@ def parse_json(text: str):
     return json.loads(text[start:end + 1])
 
 
+def take_budget() -> None:
+    """Numără un apel API în contorul zilnic (BUDGET_PATH); LLMFailure dacă s-a atins DAILY_CALLS."""
+    with _budget_lock:
+        today = date.today().isoformat()
+        try:
+            state = json.loads(BUDGET_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {}
+        calls = state.get("calls", 0) if state.get("date") == today else 0
+        if calls >= DAILY_CALLS:
+            log.warning("LLM: limita zilnică atinsă (%d apeluri, HS_LLM_DAILY_CALLS)", DAILY_CALLS)
+            raise LLMFailure("llm_error", f"daily limit {DAILY_CALLS} calls")
+        BUDGET_PATH.parent.mkdir(parents=True, exist_ok=True)
+        BUDGET_PATH.write_text(json.dumps({"date": today, "calls": calls + 1}), encoding="utf-8")
+
+
 def _call(client, model: str, messages: list[dict], system: str = CLASSIFY_SYSTEM,
           max_tokens: int = 2048, usage: list | None = None) -> str:
     import anthropic
+    take_budget()
     try:
         resp = client.beta.messages.create(
             model=model, max_tokens=max_tokens, system=system, messages=messages,
@@ -216,9 +243,10 @@ Rules:
 1. Exactly one entry per input section, with the same sectionId, in the same order as the input. Do not add, skip or merge sections.
 2. Follow the brief literally. Colors it names become the palettes; effects it asks for appear where it says; effects it forbids never appear. If it asks for near-darkness somewhere, use low intensity (0.05-0.2) or "blackout". If it names no colors, use scenePalette.
 3. Contrast: drop sections are the peak (highest intensity, faster sync, more cues, brightest colors); the other sections are clearly calmer. Use energyLevel and meanEnergy to scale intensity.
-4. "strobe" only in drop sections, and never if the brief forbids strobe or asks for something calm or soft.
+4. "strobe" only in drop sections, only on group "floor" (the strobe units), and never if the brief forbids strobe or asks for something calm or soft. Beams keep pulsing during a strobe.
 5. 2 to 4 cues in each drop section; 1 or 2 cues in every other section.
-6. Keep the reply short: no comments, no explanations, no extra keys."""
+6. "sweep" on "front" or "back" (the moving heads). "sides" are wash lights: use them for "color" or "pulse", not "sweep".
+7. Keep the reply short: no comments, no explanations, no extra keys."""
 
 
 def plan_input(analysis: dict, prompt: str, palette: dict) -> dict:
@@ -292,6 +320,11 @@ def generate_show(analysis: dict, prompt: str, palette: dict | None = None) -> t
 
     if not os.environ.get("ANTHROPIC_API_KEY"):
         return fallback({"attempts": 0, "fallbackReason": "no_api_key"})
+    n_sections = len(analysis.get("sections", []))
+    if n_sections > MAX_LLM_SECTIONS or analysis.get("durationSec", 0) > MAX_TRACK_SEC:
+        log.warning("generate_show: track prea lung pentru LLM (%d secțiuni, %.0f s) → reguli",
+                    n_sections, analysis.get("durationSec", 0))
+        return fallback({"attempts": 0, "fallbackReason": "llm_error"})
     model = os.environ.get("LLM_MODEL_PLAN", "claude-sonnet-5-5")
     usage: list = []
     try:

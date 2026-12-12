@@ -7,14 +7,20 @@ import io
 
 DEFAULT_PALETTE = {"primary": "#ff1a1a", "secondary": "#1a1a1a", "accent": "#ffffff"}
 
-# effect → {param: (min, max, implicit)} — limitele din show-cues.schema.json ($defs/cue/allOf)
+# effect → {param: (min, max, implicit)} — în limitele din show-cues.schema.json ($defs/cue/allOf).
+# strobe: contractul permite 2–15 Hz; noi plafonăm la 8 (fotosensibilitate pe proiector).
 PARAM_SPEC = {
     "pulse": {"decay": (0.05, 1.0, 0.25)},
-    "strobe": {"rateHz": (2.0, 15.0, 8.0)},
+    "strobe": {"rateHz": (2.0, 8.0, 6.0)},
     "sweep": {"range": (5.0, 180.0, 60.0), "phaseSpread": (0.0, 1.0, 0.25), "speed": (0.125, 4.0, 1.0)},
     "color": {"transitionBeats": (0.0, 16.0, 4.0)},
     "blackout": {},
 }
+
+
+# Corpurile strobe din template-uri sunt în grupul "floor". Strobe pe alt grup (ex. "all") ar albi tot cadrul,
+# deci expand îl mută aici indiferent ce a ales LLM-ul.
+STROBE_GROUP = "floor"
 
 
 def _c(group, effect, sync, intensity, color_ref, **params) -> dict:
@@ -27,12 +33,12 @@ RULES = {
     "intro": [_c("back", "color", "free", 0.3, "primary", transitionBeats=8),
               _c("front", "pulse", "downbeat", 0.4, "primary", decay=0.5)],
     "build": [_c("front", "pulse", "beat", 0.7, "primary", decay=0.25),
-              _c("sides", "sweep", "downbeat", 0.6, "accent", range=60, phaseSpread=0.25, speed=1)],
+              _c("back", "sweep", "downbeat", 0.6, "accent", range=60, phaseSpread=0.25, speed=1)],
     "drop": [_c("front", "pulse", "beat", 1.0, "primary", decay=0.15),
              _c("back", "sweep", "beat", 0.9, "secondary", range=90, phaseSpread=0.2, speed=2),
-             _c("floor", "strobe", "free", 0.8, "white", rateHz=8)],
-    "breakdown": [_c("back", "color", "free", 0.25, "secondary", transitionBeats=8),
-                  _c("sides", "sweep", "free", 0.3, "secondary", range=40, phaseSpread=0.3, speed=0.25)],
+             _c(STROBE_GROUP, "strobe", "free", 0.8, "white", rateHz=6)],
+    "breakdown": [_c("sides", "color", "free", 0.25, "secondary", transitionBeats=8),
+                  _c("back", "sweep", "free", 0.3, "secondary", range=40, phaseSpread=0.3, speed=0.25)],
     "outro": [_c("back", "color", "free", 0.2, "primary", transitionBeats=16)],
 }
 
@@ -72,7 +78,7 @@ def expand(analysis: dict, plan: dict, generator: dict, palette: dict | None = N
                 "sectionId": s["id"],
                 "start": s["start"],
                 "end": s["end"],
-                "group": c["group"],
+                "group": STROBE_GROUP if effect == "strobe" else c["group"],
                 "effect": effect,
                 "sync": c["sync"],
                 "intensity": min(1.0, max(0.0, float(c["intensity"]))),
