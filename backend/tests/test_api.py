@@ -22,11 +22,6 @@ def test_health():
     assert client.get("/api/health").json()["status"] == "ok"
 
 
-def test_analyze_track():
-    r = client.post("/api/analyze-track", files={"file": ("x.mp3", b"fake", "audio/mpeg")})
-    assert r.status_code == 200 and contracts.errors("show-cues", r.json()) == []
-
-
 def test_scene_from_photo():
     r = client.post("/api/scene-from-photo", files={"file": ("x.jpg", b"fake", "image/jpeg")})
     assert r.status_code == 200 and contracts.errors("scene-config", r.json()["sceneConfig"]) == []

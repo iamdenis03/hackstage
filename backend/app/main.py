@@ -1,9 +1,12 @@
-"""FastAPI — D1: endpoint-uri pe mock-urile din shared/mocks (fără logică reală încă)."""
+"""FastAPI. D2: /api/analyze-track real; scene-from-photo și generate-show încă pe mock-uri."""
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import shutil
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -11,13 +14,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app import contracts
-from app.show_plan import cue_sheet_csv
+from app import audio_analysis, contracts
+from app.show_plan import cue_sheet_csv, expand, rules_plan
 
 ROOT = Path(__file__).resolve().parents[2]
 # HS_MOCKS_DIR doar pentru teste înainte ca mock-urile să ajungă în shared/mocks.
 MOCKS = Path(os.environ.get("HS_MOCKS_DIR", ROOT / "shared" / "mocks"))
 MEDIA = ROOT / "backend" / "media"
+# HS_CACHE_DIR doar pentru teste (să nu atingă cache-ul de demo).
+CACHE = Path(os.environ.get("HS_CACHE_DIR", ROOT / "backend" / "cache"))
+AUDIO_EXT = (".mp3", ".wav", ".ogg", ".flac")
+log = logging.getLogger("uvicorn.error")
 
 
 def mock(name: str) -> dict:
@@ -39,10 +46,40 @@ def health() -> dict:
     return {"status": "ok", "mode": "mock"}
 
 
+def track_slug(filename: str | None) -> str:
+    stem = Path(filename or "").stem.lower()
+    return re.sub(r"[^a-z0-9]+", "-", stem).strip("-")[:64].strip("-") or "track"
+
+
+def rules_show(analysis: dict) -> dict:
+    return expand(analysis, rules_plan(analysis), {"kind": "rules"})
+
+
 @app.post("/api/analyze-track")
-async def analyze_track(file: UploadFile | None = File(None), bpm_hint: float | None = Form(None)) -> dict:
-    # D2: salvare în media/, analyze, cache, rules_plan.
-    return mock("show-cues")
+def analyze_track(file: UploadFile = File(...), bpm_hint: float | None = Form(None)) -> dict:
+    # def (nu async): analiza e CPU-bound, FastAPI o rulează în threadpool.
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in AUDIO_EXT:
+        raise HTTPException(415, f"format nesuportat {ext!r}; folosește {', '.join(AUDIO_EXT)}")
+    track_id = track_slug(file.filename)
+    cached = CACHE / track_id / "analysis.json"
+    if cached.exists():
+        return rules_show(json.loads(cached.read_text(encoding="utf-8")))
+
+    audio_path = MEDIA / f"{track_id}{ext}"
+    with audio_path.open("wb") as out:
+        shutil.copyfileobj(file.file, out)
+    t0 = time.perf_counter()
+    try:
+        analysis = audio_analysis.analyze(str(audio_path), track_id, bpm_hint)
+    except Exception as e:  # librosa/soundfile nu citește fișierul
+        audio_path.unlink(missing_ok=True)
+        raise HTTPException(422, f"nu pot citi audio-ul ({type(e).__name__}); convertește-l în wav") from e
+    log.info("analyze %s: %.1fs, bpm=%s\n%s", track_id, time.perf_counter() - t0, analysis["bpm"],
+             audio_analysis.sections_table(analysis))
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    cached.write_text(json.dumps(analysis), encoding="utf-8")
+    return rules_show(analysis)
 
 
 @app.post("/api/scene-from-photo")
@@ -68,6 +105,8 @@ async def generate_show(request: Request):
 def cuesheet(track_id: str) -> Response:
     if not re.fullmatch(r"[a-z0-9-]{1,64}", track_id):
         raise HTTPException(404, "trackId invalid")
-    # D2/D4: show-ul real al track-ului.
-    return Response(cue_sheet_csv(mock("show-cues")), media_type="text/csv",
+    # D2: show-ul din reguli dacă track-ul e analizat, altfel mock-ul. D4: ultimul show generat.
+    cached = CACHE / track_id / "analysis.json"
+    show = rules_show(json.loads(cached.read_text(encoding="utf-8"))) if cached.exists() else mock("show-cues")
+    return Response(cue_sheet_csv(show), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{track_id}-cuesheet.csv"'})

@@ -27,17 +27,18 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 ## Harta repo-ului (ce EXISTĂ acum)
 - `shared/contracts/` — 5 scheme JSON 2020-12: `scene-config`, `show-cues`, `show-plan`, `generate-show.request`, `generate-show.response`. **Read-only pentru agenți** (deny în `.claude/settings.json` + hook `.claude/hooks/guard_shared.py`).
 - `shared/mocks/` — 5 exemple `*.example.json`, sintetice (124 BPM, 64 s, `trackId` = `test-124`, scena `halo-demo`), valide pe contract. Nu vin din analiză audio reală.
-- `backend/app/main.py` — FastAPI, toate endpoint-urile pe mock-uri: `GET /api/health`, `POST /api/analyze-track`, `POST /api/scene-from-photo` → `{sceneConfig, meta}`, `POST /api/generate-show` (422 + `{errors}`), `GET /api/tracks/{id}/cuesheet.csv`, static `/media`. CORS: `http://localhost:5173`. Env `HS_MOCKS_DIR` = alt folder de mock-uri (doar pentru teste).
+- `backend/app/main.py` — FastAPI. **Real (D2):** `POST /api/analyze-track` (multipart `file` .mp3/.wav/.ogg/.flac + `bpm_hint`) → salvează `backend/media/{trackId}{ext}`, `analyze`, cache `backend/cache/{trackId}/analysis.json` (dacă există nu recalculează), întoarce ShowCues din `rules_plan` (`generator.kind='rules'`); 415 extensie, 422 audio ilizibil. `GET /api/tracks/{id}/cuesheet.csv` = show-ul din reguli dacă track-ul e în cache, altfel mock. **Încă pe mock-uri:** `POST /api/scene-from-photo`, `POST /api/generate-show` (422 + `{errors}` real). `GET /api/health`, static `/media`. CORS: `http://localhost:5173`. Env `HS_MOCKS_DIR`, `HS_CACHE_DIR` (doar pentru teste).
+- `backend/app/audio_analysis.py` — `detect_beats` (×2/÷2), `energy_10hz`, `heuristic_downbeats`, `heuristic_sections`, `analyze`, `sections_table`. CLI: `python -m app.audio_analysis melodie.mp3 [bpm_hint]` tipărește tabelul secțiunilor.
 - `backend/app/contracts.py` — `validator(name)`, `errors(name, doc)` (max 10 erori „cale: mesaj”).
-- `backend/app/show_plan.py` — deocamdată doar `cue_sheet_csv(show)`.
-- `backend/tests/test_api.py` — 12 teste, toate trec. Se sar dacă lipsesc mock-urile.
-- `backend/requirements.txt` — doar dependențele pentru D1 (fastapi, uvicorn, python-multipart, jsonschema, referencing, pytest, httpx). Venv: `backend/.venv` (Python 3.12, ignorat de git).
+- `backend/app/show_plan.py` — `rules_plan(analysis, palette)`, `expand(analysis, plan, generator, palette)` (clamp pe parametri/intensitate, secțiuni lipsă → reguli, inventate → ignorate), `cue_sheet_csv(show)`, `PARAM_SPEC`, `DEFAULT_PALETTE`.
+- `backend/tests/test_api.py` (11) + `test_analysis.py` (9, track sintetic 124 BPM generat în test) — 20 trec.
+- `backend/requirements.txt` — D1 + `librosa`, `soundfile` (instalat: librosa 1.0.1, libsndfile 1.2.2 → citește mp3 fără ffmpeg). Venv: `backend/.venv` (Python 3.12, ignorat de git).
 
 **NU există (trebuie refăcute de la zero, din specificațiile din `PLAN.md`):**
-- `backend/app/audio_analysis.py` (D2), `show_plan.rules_plan` / `expand` (D2), `backend/app/llm.py` (D3/D4), `backend/app/scene_templates.py` (D3).
-- `backend/tests/fixtures/` și `scripts/` (`check.sh`, `make_test_track.py`, `make_mocks.py`).
+- `backend/app/llm.py` (D3/D4), `backend/app/scene_templates.py` (D3).
+- `backend/tests/fixtures/` și `scripts/` (`check.sh`, `make_test_track.py`, `make_mocks.py`). Track-ul sintetic e generat de `synth_track()` din `tests/test_analysis.py`.
 - Tot `frontend/`: inclusiv `src/engine/audioEngine.js`, `exportInterface.js` și `src/export/recorder.js`, la care trimit `CLAUDE.md` și `PLAN.md`.
-- `backend/media/` se creează la pornirea serverului. `backend/cache/` nu există încă.
+- `backend/media/` se creează la pornirea serverului (nu e în `.gitignore`). `backend/cache/` se creează la prima analiză.
 
 ## Ce am aflat testând
 - librosa are un decalaj constant de **30–80 ms** pe beat-uri (faza e corectă). Slider-ul de offset ±150 ms e obligatoriu și se reglează pe boxele sălii.
@@ -49,12 +50,15 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - **pip e lent pe rețeaua sălii:** librosa + numpy + scipy durează mult. Rulează instalarea în fundal și adaugă în `requirements.txt` doar ce cere cardul.
 - Pe Windows, `python` din PATH e Python 3.12 fără pachete. Folosește `backend\.venv\Scripts\python`.
 - `TestClient` cere `httpx`; avertismentul de depreciere `httpx` → `httpx2` e inofensiv.
+- (D2) pip a instalat **librosa 1.0.1**; semnăturile folosite (`load`, `onset.onset_strength`, `beat.beat_track`, `frames_to_time`, `time_to_frames`, `feature.rms`, `times_like`, `get_duration`) sunt verificate cu `inspect.signature`. `beat_track` poate întoarce tempo ca array → `np.atleast_1d(tempo)[0]`.
+- (D2) Pe track-ul sintetic: 124 BPM → librosa dă 123.05; 64 s analizat în ~2–3 s (wav și mp3). Un build cu energie mică (~35% din drop, după normalizare) cade sub pragul de 30% și se lipește de intro → secțiuni intro/drop/outro fără build. Dacă pe melodia de demo build-ul dispare, ăsta e motivul (corectezi de mână în `analysis.json`).
+- (D2) Hook-ul blochează și `cat ../<folderul contractului>/...` din `backend/`; citește cu tool-ul Read.
 
 ## Ce urmează pentru mine (Denis), cu ore reale
 | Ora | Card | Rezumat |
 |---|---|---|
 | 09:45–10:45 | **D1 ✅** | (gata, `77bfc31`, tag `m1-contract`) `backend/app/main.py`: FastAPI + CORS (localhost:5173), endpoint-uri pe mock-uri: `GET /api/health`, `POST /api/analyze-track`, `POST /api/scene-from-photo`, `POST /api/generate-show` (422 cu erorile din `contracts.errors`), `GET /api/tracks/{id}/cuesheet.csv`, static `backend/media/`. **10:45: M1, tag `m1-contract`.** |
-| 10:45–12:45 | **D2** | `/api/analyze-track` real: salvează în `backend/media/{trackId}.mp3`, `analyze`, cache `backend/cache/{trackId}/analysis.json`, întoarce ShowCues cu `rules_plan`. Verific secțiunile de mână pe melodia de demo. **12:45: M2, luminile pulsează.** |
+| 10:45–12:45 | **D2 ✅ (cod)** | `/api/analyze-track` real: salvează în `backend/media/{trackId}.mp3`, `analyze`, cache `backend/cache/{trackId}/analysis.json`, întoarce ShowCues cu `rules_plan`. Verific secțiunile de mână pe melodia de demo. **12:45: M2, luminile pulsează.** |
 | 13:15–14:00 | **D3** | `/api/scene-from-photo`: Pillow resize la 1568 px, `scene_from_photo`, cache `backend/cache/scenes/scene-config.{id}.json`. |
 | 14:00–14:45 | **D4** | `/api/generate-show` + cache pe `sha1(trackId + prompt normalizat)` → `generate-show.response.{hash}.json`; `GET /api/generate-show/cached?trackId=`. |
 | 14:45–15:45 | **D5** | `frontend/src/ui/panel.js` (doar acolo): upload poză, upload melodie, prompt + Generează, butoane din cache, slider offset → `setUserOffsetMs`, indicator AI/reguli/cache; emite `hs:scene` și `hs:show` pe `window`. **15:45: M3, demo complet + video de rezervă #1 + test pe laptopul de demo.** |
