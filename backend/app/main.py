@@ -1,4 +1,4 @@
-"""FastAPI. D2: /api/analyze-track real; scene-from-photo și generate-show încă pe mock-uri."""
+"""FastAPI. D2: /api/analyze-track real. D3: /api/scene-from-photo real. generate-show încă pe mock (D4)."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app import audio_analysis, contracts
+from app import audio_analysis, contracts, llm
 from app.show_plan import cue_sheet_csv, expand, rules_plan
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -83,9 +83,26 @@ def analyze_track(file: UploadFile = File(...), bpm_hint: float | None = Form(No
 
 
 @app.post("/api/scene-from-photo")
-async def scene_from_photo(file: UploadFile | None = File(None)) -> dict:
-    # D3: scene_from_photo. Forma răspunsului rămâne {sceneConfig, meta}.
-    return {"sceneConfig": mock("scene-config"), "meta": {"generator": "rules", "attempts": 0, "latencyMs": 0}}
+def scene_from_photo(file: UploadFile = File(...)) -> dict:
+    # def (nu async): apelul LLM e blocant, FastAPI îl rulează în threadpool.
+    t0 = time.perf_counter()
+    scene_id = track_slug(file.filename)
+    cached = CACHE / "scenes" / f"scene-config.{scene_id}.json"
+    if cached.exists():
+        return {"sceneConfig": json.loads(cached.read_text(encoding="utf-8")),
+                "meta": {"generator": "cache", "attempts": 0, "latencyMs": int((time.perf_counter() - t0) * 1000)}}
+    try:
+        scene, meta = llm.scene_from_photo(scene_id, file.file.read(), file.content_type)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    errs = contracts.errors("scene-config", scene)
+    if errs:  # nu ar trebui să se întâmple: template-urile sunt testate
+        raise HTTPException(500, f"sceneConfig invalid: {errs}")
+    log.info("scene %s: %s, %s", scene_id, scene["stageType"], meta)
+    if meta["generator"] == "llm":  # fallback-ul nu se salvează: altfel ar umbri clasificarea reală
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        cached.write_text(json.dumps(scene, indent=1), encoding="utf-8")
+    return {"sceneConfig": scene, "meta": meta}
 
 
 @app.post("/api/generate-show")
