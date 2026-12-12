@@ -1,0 +1,125 @@
+{
+ "title": "Techno întunecat (mock)",
+ "sections": [
+  {
+   "sectionId": "sec-0",
+   "palette": {
+    "primary": "#ff1a1a",
+    "secondary": "#1a1a1a",
+    "accent": "#ffffff"
+   },
+   "cues": [
+    {
+     "group": "back",
+     "effect": "color",
+     "sync": "free",
+     "intensity": 0.2,
+     "colorRef": "primary",
+     "params": {
+      "transitionBeats": 8
+     }
+    }
+   ]
+  },
+  {
+   "sectionId": "sec-1",
+   "palette": {
+    "primary": "#ff1a1a",
+    "secondary": "#1a1a1a",
+    "accent": "#ffffff"
+   },
+   "cues": [
+    {
+     "group": "front",
+     "effect": "pulse",
+     "sync": "beat",
+     "intensity": 0.6,
+     "colorRef": "primary",
+     "params": {
+      "decay": 0.3
+     }
+    },
+    {
+     "group": "sides",
+     "effect": "sweep",
+     "sync": "downbeat",
+     "intensity": 0.5,
+     "colorRef": "accent",
+     "params": {
+      "range": 60,
+      "phaseSpread": 0.25,
+      "speed": 1
+     }
+    }
+   ]
+  },
+  {
+   "sectionId": "sec-2",
+   "palette": {
+    "primary": "#ff1a1a",
+    "secondary": "#1a1a1a",
+    "accent": "#ffffff"
+   },
+   "cues": [
+    {
+     "group": "all",
+     "effect": "strobe",
+     "sync": "free",
+     "intensity": 1.0,
+     "colorRef": "white",
+     "params": {
+      "rateHz": 10
+     }
+    },
+    {
+     "group": "back",
+     "effect": "pulse",
+     "sync": "beat",
+     "intensity": 0.9,
+     "colorRef": "primary",
+     "params": {
+      "decay": 0.15
+     }
+    }
+   ]
+  },
+  {
+   "sectionId": "sec-3",
+   "palette": {
+    "primary": "#ff1a1a",
+    "secondary": "#1a1a1a",
+    "accent": "#ffffff"
+   },
+   "cues": [
+    {
+     "group": "all",
+     "effect": "blackout",
+     "sync": "downbeat",
+     "intensity": 0.0,
+     "colorRef": "secondary",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "sectionId": "sec-4",
+   "palette": {
+    "primary": "#ff1a1a",
+    "secondary": "#1a1a1a",
+    "accent": "#ffffff"
+   },
+   "cues": [
+    {
+     "group": "back",
+     "effect": "color",
+     "sync": "free",
+     "intensity": 0.15,
+     "colorRef": "primary",
+     "params": {
+      "transitionBeats": 16
+     }
+    }
+   ]
+  }
+ ]
+}

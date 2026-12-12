@@ -1,0 +1,318 @@
+{
+ "version": "1.0",
+ "sceneId": "halo-demo",
+ "stageType": "festival-main",
+ "dimensions": {
+  "width": 36,
+  "depth": 18,
+  "height": 16
+ },
+ "screens": {
+  "layout": "center-sides",
+  "items": [
+   {
+    "id": "scr-center",
+    "role": "center",
+    "position": [
+     0,
+     8,
+     17
+    ],
+    "size": [
+     16,
+     9
+    ]
+   },
+   {
+    "id": "scr-left",
+    "role": "side-left",
+    "position": [
+     -15,
+     7,
+     15
+    ],
+    "size": [
+     6,
+     8
+    ]
+   },
+   {
+    "id": "scr-right",
+    "role": "side-right",
+    "position": [
+     15,
+     7,
+     15
+    ],
+    "size": [
+     6,
+     8
+    ]
+   }
+  ]
+ },
+ "palette": {
+  "primary": "#ff1a1a",
+  "secondary": "#1a1a1a",
+  "accent": "#ffffff"
+ },
+ "fixtures": [
+  {
+   "id": "fx-front-0",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    -14,
+    0.5,
+    0.5
+   ],
+   "pan": 0,
+   "tilt": 30
+  },
+  {
+   "id": "fx-front-1",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    -10,
+    0.5,
+    0.5
+   ],
+   "pan": 0,
+   "tilt": 30
+  },
+  {
+   "id": "fx-front-2",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    -6,
+    0.5,
+    0.5
+   ],
+   "pan": 0,
+   "tilt": 30
+  },
+  {
+   "id": "fx-front-3",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    -2,
+    0.5,
+    0.5
+   ],
+   "pan": 0,
+   "tilt": 30
+  },
+  {
+   "id": "fx-front-4",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    2,
+    0.5,
+    0.5
+   ],
+   "pan": 0,
+   "tilt": 30
+  },
+  {
+   "id": "fx-front-5",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    6,
+    0.5,
+    0.5
+   ],
+   "pan": 0,
+   "tilt": 30
+  },
+  {
+   "id": "fx-front-6",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    10,
+    0.5,
+    0.5
+   ],
+   "pan": 0,
+   "tilt": 30
+  },
+  {
+   "id": "fx-front-7",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    14,
+    0.5,
+    0.5
+   ],
+   "pan": 0,
+   "tilt": 30
+  },
+  {
+   "id": "fx-back-0",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    -14,
+    14,
+    16
+   ],
+   "pan": 0,
+   "tilt": -20
+  },
+  {
+   "id": "fx-back-1",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    -10,
+    14,
+    16
+   ],
+   "pan": 0,
+   "tilt": -20
+  },
+  {
+   "id": "fx-back-2",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    -6,
+    14,
+    16
+   ],
+   "pan": 0,
+   "tilt": -20
+  },
+  {
+   "id": "fx-back-3",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    -2,
+    14,
+    16
+   ],
+   "pan": 0,
+   "tilt": -20
+  },
+  {
+   "id": "fx-back-4",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    2,
+    14,
+    16
+   ],
+   "pan": 0,
+   "tilt": -20
+  },
+  {
+   "id": "fx-back-5",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    6,
+    14,
+    16
+   ],
+   "pan": 0,
+   "tilt": -20
+  },
+  {
+   "id": "fx-back-6",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    10,
+    14,
+    16
+   ],
+   "pan": 0,
+   "tilt": -20
+  },
+  {
+   "id": "fx-back-7",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    14,
+    14,
+    16
+   ],
+   "pan": 0,
+   "tilt": -20
+  },
+  {
+   "id": "fx-side-0",
+   "type": "wash",
+   "group": "sides",
+   "position": [
+    -17,
+    8,
+    8
+   ],
+   "pan": 90,
+   "tilt": -10
+  },
+  {
+   "id": "fx-side-1",
+   "type": "wash",
+   "group": "sides",
+   "position": [
+    17,
+    8,
+    8
+   ],
+   "pan": -90,
+   "tilt": -10
+  },
+  {
+   "id": "fx-strobe-0",
+   "type": "strobe",
+   "group": "floor",
+   "position": [
+    -8,
+    0.2,
+    2
+   ],
+   "pan": 0,
+   "tilt": 10
+  },
+  {
+   "id": "fx-strobe-1",
+   "type": "strobe",
+   "group": "floor",
+   "position": [
+    8,
+    0.2,
+    2
+   ],
+   "pan": 0,
+   "tilt": 10
+  }
+ ],
+ "haze": {
+  "density": 0.4
+ },
+ "source": {
+  "kind": "photo",
+  "templateId": "festival-main",
+  "photoClassification": {
+   "stageType": "festival-main",
+   "screenLayout": "center-sides",
+   "lightDensity": "high",
+   "palette": {
+    "primary": "#ff1a1a",
+    "secondary": "#1a1a1a",
+    "accent": "#ffffff"
+   }
+  }
+ }
+}
