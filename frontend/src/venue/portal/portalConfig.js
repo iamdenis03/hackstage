@@ -38,7 +38,7 @@ export const PORTAL_STAGE = {
     // Canalul cu fâșii roșii din banda exterioară, jos (oglindit), ca în poză.
     accent: { arcs: [[-63, -37]] },
     // Puncte de montaj pentru corpuri (stinse; doar suporturi rotunde + Object3D cu nume).
-    mounts: { outer: { from: 8, to: 172, n: 23 }, channel: { n: 24 } },
+    mounts: { outer: { from: 8, to: 172, n: 23 } }, // suporturile din canal urmează rig-ul (portalRig.js)
   },
   // Contraforturile de jos: pană care îmbrățișează arcul inelului, cu fața exterioară diagonală până pe deck.
   // Contraforturile de jos: pană din arcul inelului (de la -20° până la deck) cu fața exterioară diagonală până la
@@ -73,4 +73,22 @@ export const PORTAL_STAGE = {
   lineArray: { x: 20.5, d: 5.6, top: 20.0, boxes: 10, box: [2.1, 0.96, 1.3], splayDeg: [0, 0.5, 1, 1.5, 2.5, 3.5, 5, 6.5, 8, 9.5] },
   // Puncte de prindere pentru astronautul de mai târziu (doar Object3D, fără geometrie).
   astronaut: { gloveClock: [10, 2], bodyBehind: 4.5, bodyHeight: 26 },
+  // Rig-ul de lumini (corpuri fizice; vezi portalRig.js). Unghiuri în grade de la +X; „stânga” = din public (+X).
+  rig: {
+    // Inel: corpuri compacte în canalul de montaj, cu fața spre public. Pe jumătate: de la `to` (sus) la `from`
+    // (jos, deasupra deck-ului), cu un gol de ±gloveGap în jurul mănușii astronautului (ora 10 / ora 2 = 150° / 30°).
+    portal: { perSide: 12, from: -48, to: 85.5, gloveGap: 12, scale: 0.75, tilt: 75 },
+    // Aripi: câte un rând pe platforma fiecărui nivel, la `setback` m în spatele feței. keepOut = intervalul de x
+    // ocupat de turnul de truss și de line array (corpurile de acolo ar bate în ele).
+    wing: { counts: [8, 6, 4, 4], margin: 0.55, setback: 0.35, keepOut: [18.2, 22.0], tilt: [45, 50, 55, 60], pan: 8 },
+    // Turnuri: panouri strobe pe fața dinspre portal, rotite spre public, prinse cu o țeavă pe cele două corzi.
+    tower: { heights: [11.0, 13.5, 16.0, 18.5], offset: 0.45, pan: 35 },
+    // Wash-uri pe partea din spate a deck-ului, în fața portalului; fiecare țintește un punct de pe banda
+    // exterioară a inelului (aim = unghiul punctului, pentru partea +X).
+    wash: { d: 16.2, xs: [1.3, 3.8, 6.3, 8.8, 11.2], aim: [80, 62, 42, 22, 4], scale: 0.85 },
+    // Rândul din față: pe deck, lângă margine; la centru rămâne liber accesul de pe scări.
+    front: { d: 0.5, perSide: 6, gap: 2.2, margin: 0.8, tilt: 65 },
+    // Strobe-urile din față: pe fusta deck-ului, prinse cu bride; scările rămân libere.
+    frontStrobes: { xs: [3.4, 7.6, 11.8], y: 0.95, tilt: 8 },
+  },
 };

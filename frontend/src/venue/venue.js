@@ -2,9 +2,14 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildPortalStage } from './portal/buildPortalStage.js';
 import { FRONT_Z } from './portal/portalConfig.js';
+import { buildRigHardware } from './portal/portalRig.js';
+import { applyRigTest, RIG_TESTS } from './portal/rigTests.js';
 
 // Sală / scenă dedicată (`?venue=portal`), separată de scenele generate din sceneConfig (contractul nu se
-// schimbă). Acum: MOD DE INSPECȚIE — lumină neutră, ecrane și corpuri stinse, fără fascicule și fără bloom.
+// schimbă). Mod de inspecție: lumină neutră, ecrane stinse. Rig-ul de lumini (portalRig.js) e construit de main.js
+// cu buildScene(…, { bare: true }), deci folosește același motor (cue player, fascicule, buget, calitate).
+// `&lights=off` (implicit): totul stins, fără fascicule și bloom. `&lights=<grup|formație>` (rigTests.js): test
+// static, lumina de inspecție coborâtă, fascicule + haze + bloom. `&lights=show`: show-ul normal pe rig.
 
 const VIEWS = {
   // el = ridicare (grade), az = rotire în jurul scenei (0 = din public), dist (m), țintă, fov vertical
@@ -25,9 +30,19 @@ const VIEWS = {
   wingunder: { el: 2, az: 20, dist: 12, target: [20, 1.6, FRONT_Z + 7], fov: 40 },
   buttress: { el: 6, az: -24, dist: 22, target: [10.5, 5.5, -2], fov: 34 },
   ringdetail: { el: 8, az: 30, dist: 16, target: [-9, 17, -1.5], fov: 32 },
+  // rig-ul de lumini
+  ringfix: { el: 6, az: -22, dist: 6.5, target: [5.8, 19.4, -1.4], fov: 40 },
+  wingrow: { el: 14, az: 28, dist: 11, target: [16.5, 6.3, FRONT_Z + 7.2], fov: 42 },
+  frontrow: { el: 12, az: -24, dist: 12, target: [8.5, 2.0, FRONT_Z + 0.2], fov: 42 },
+  towerstrobe: { el: 4, az: -38, dist: 9, target: [18.2, 14.8, FRONT_Z + 7.6], fov: 44 },
+  washrow: { el: 16, az: -18, dist: 16, target: [5.5, 2.8, -3.5], fov: 44 },
+  audience: { el: 3, az: 0, dist: 78, target: [0, 13, FRONT_Z + 9], fov: 38 }, // pentru testele cu fascicule
+  audience34: { el: 6, az: 32, dist: 82, target: [0, 13, FRONT_Z + 9], fov: 38 },
 };
 
 export function setupVenue(name, ctx) {
+  const lightsMode = ctx.lights ?? 'off';
+  const lightsOn = lightsMode !== 'off';
   if (name !== 'portal') {
     console.warn(`venue necunoscut: ${name}`);
     return null;
@@ -42,12 +57,14 @@ export function setupVenue(name, ctx) {
   pmrem.dispose();
   const lights = new THREE.Group();
   lights.name = 'inspection-lights';
-  lights.add(new THREE.HemisphereLight(0xdfe4ea, 0x2a2826, 0.35));
-  const key = new THREE.DirectionalLight(0xffffff, 1.3);
+  // cu luminile aprinse, inspecția coboară mult (altfel fasciculele nu se văd), dar structura rămâne lizibilă
+  const dim = lightsOn ? 0.12 : 1;
+  lights.add(new THREE.HemisphereLight(0xdfe4ea, 0x2a2826, 0.35 * dim));
+  const key = new THREE.DirectionalLight(0xffffff, 1.3 * dim);
   key.position.set(30, 45, FRONT_Z - 60);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.5);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.5 * dim);
   fill.position.set(-50, 20, FRONT_Z - 30);
-  const rim = new THREE.DirectionalLight(0xffffff, 0.35);
+  const rim = new THREE.DirectionalLight(0xffffff, 0.35 * dim);
   rim.position.set(0, 30, 60);
   lights.add(key, fill, rim);
   scene.add(lights);
@@ -57,23 +74,32 @@ export function setupVenue(name, ctx) {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 90), new THREE.MeshStandardMaterial({ color: 0x6f7072, roughness: 0.92, metalness: 0 }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, -0.01, 4 - 90 / 2); // se termină imediat în spatele portalului
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(400, 200), new THREE.MeshBasicMaterial({ color: 0x1d1f23, toneMapped: false }));
+  const bg = lightsOn ? 0x050608 : 0x1d1f23;
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(400, 200), new THREE.MeshBasicMaterial({ color: bg, toneMapped: false }));
   wall.position.set(0, 90, 4);
   wall.rotation.y = Math.PI;
   ground.add(floor, wall);
   scene.add(ground);
+  const hardware = buildRigHardware();
+  scene.add(hardware.group);
 
-  const prev = { background: scene.background, environment: scene.environment, fog: scene.fog };
-  scene.background = new THREE.Color(0x1d1f23);
+  const prev = { background: scene.background, environment: scene.environment, fog: scene.fog, envI: scene.environmentIntensity };
+  scene.background = new THREE.Color(bg);
   scene.environment = env.texture;
+  scene.environmentIntensity = lightsOn ? 0.18 : 1;
   scene.fog = null; // inspecție: fără atmosferă (ceața show-ului întuneca totul de la distanța camerei de referință)
 
-  // Tot ce ține de show stă oprit în inspecție.
+  // După fiecare applyQuality: rig-ul vizibil; fasciculele și bloom-ul doar cu luminile aprinse; testul static
+  // se reaplică (bugetul de fascicule se recalculează la schimbarea calității).
   function applyOverrides({ sceneApi, bloomPass, volumetricPass, floorReflection }) {
-    if (sceneApi) sceneApi.root.visible = false;
-    if (bloomPass) bloomPass.enabled = false;
-    if (volumetricPass) volumetricPass.enabled = false;
+    if (sceneApi) sceneApi.root.visible = true;
+    if (bloomPass && !lightsOn) bloomPass.enabled = false;
+    if (volumetricPass) volumetricPass.enabled = lightsOn;
     floorReflection?.setQuality({ mode: 'off' });
+    if (sceneApi && lightsMode !== 'show') {
+      if (!RIG_TESTS.includes(lightsMode)) console.warn(`venue: test de rig necunoscut „${lightsMode}”, încerc ca tag`);
+      applyRigTest(lightsMode, sceneApi);
+    }
   }
 
   const _t = new THREE.Vector3();
@@ -101,14 +127,18 @@ export function setupVenue(name, ctx) {
     views: Object.keys(VIEWS),
     setView,
     applyOverrides,
+    lights: lightsMode,
+    tests: RIG_TESTS,
     dispose() {
-      scene.remove(stage.root, lights, ground);
+      scene.remove(stage.root, lights, ground, hardware.group);
+      hardware.dispose();
       stage.dispose();
       ground.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
       env.dispose();
       scene.background = prev.background;
       scene.environment = prev.environment;
       scene.fog = prev.fog;
+      scene.environmentIntensity = prev.envI;
     },
   };
 }

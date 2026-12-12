@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { portalRingAngles } from './portalRig.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addCabinetUV } from './ledSurface.js';
 
@@ -200,11 +201,8 @@ export function buildPortalRing(cfg, deckHeight, mats, track) {
   const mo = p.mounts.outer;
   const outerTop = L.outer.base - L.outer.raise;
   for (let i = 0; i < mo.n; i++) addMount(`mount-portal-outer-${i + 1}`, (L.outer.r0 + L.outer.r1) / 2, mo.from + ((mo.to - mo.from) * i) / (mo.n - 1), outerTop - 0.04);
-  for (let i = 0; i < p.mounts.channel.n; i++) {
-    const a = (360 * (i + 0.5)) / p.mounts.channel.n;
-    if (inArcs(a, [[-130, -50]])) continue; // jos e acoperit de deck
-    addMount(`mount-portal-channel-${i + 1}`, (L.channel.r0 + L.channel.r1) / 2, a, L.channel.z - 0.04);
-  }
+  // suporturile din canal: exact sub corpurile rig-ului (portalRig.js), ca ele să stea pe ceva
+  portalRingAngles().forEach((a, i) => addMount(`mount-portal-channel-${i + 1}`, (L.channel.r0 + L.channel.r1) / 2, a, L.channel.z - 0.04));
   group.add(instanced('portal-mount-pucks', puck, mats.darkMetal, pucks));
   group.add(mounts);
 

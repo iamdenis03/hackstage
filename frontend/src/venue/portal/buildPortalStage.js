@@ -3,6 +3,7 @@ import { PORTAL_STAGE, FRONT_Z } from './portalConfig.js';
 import { buildPortalRing } from './portalRing.js';
 import { makeLedTexture, ledPlane } from './ledSurface.js';
 import { buildTrussTower, buildLineArray } from './trussRig.js';
+import { wingFixtureXs, wingMountSurface } from './portalRig.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // THE PORTAL — arhitectura scenei. Faza 3: portalul detaliat (portalRing.js) și aripile detaliate (aici);
@@ -164,15 +165,15 @@ function buildWing(cfg, side, mats, track) {
     }
 
     // puncte de montaj pentru rândul de corpuri de pe platformă (stinse; doar poziții + plăci)
-    const nm = Math.max(2, Math.round(W / 2.2));
-    for (let k = 0; k < nm; k++) {
-      const x = lv.x0 + 0.7 + ((W - 1.4) * k) / (nm - 1);
-      plates.push(new THREE.Matrix4().compose(V(x, pt + 0.01, lv.d + 0.35), new THREE.Quaternion(), P(0.42, 0.02, 0.42)));
+    // (pozițiile vin din rig: portalRig.js, ca plăcuțele să fie exact sub corpuri)
+    const md = wingMountSurface(i, cfg).d;
+    wingFixtureXs(i, cfg).forEach((x, k) => {
+      plates.push(new THREE.Matrix4().compose(V(x, pt + 0.01, md), new THREE.Quaternion(), P(0.52, 0.02, 0.48)));
       const o = new THREE.Object3D();
       o.name = `mount-wing${tag}-${k + 1}`;
-      o.position.copy(V(x, pt + 0.02, lv.d + 0.35));
+      o.position.copy(V(x, pt + 0.02, md));
       mounts.add(o);
-    }
+    });
 
     if (i === 0) {
       // sub nivelul 1: fundal închis între rânduri + cabluri pe jos (ca în poză)
