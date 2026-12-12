@@ -390,10 +390,15 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
   }
   cues.forEach((c) => targetsHas(c, 'strict', 0)); // construiește măștile acum, nu în frame
   // Un cue de culoare urmat imediat de altul pe aceleași corpuri nu se stinge (fără „gaură” la granița secțiunilor).
+  // N2: nivelul constant (color și sweep free) intră și iese în 1 beat, cu excepția continuărilor: un cue de același
+  // fel lipit pe aceleași corpuri nu face „gaură” nici la ieșire, nici la intrare. Pe startul unui drop: tăietură.
+  const constLevel = (c) => c.effect === 'color' || (c.effect === 'sweep' && c.sync === 'free');
+  const touches = (a, b) => Array.from(a.targets.preview).some((ch) => targetsHas(b, 'preview', ch));
   for (const cue of cues) {
-    if (cue.effect !== 'color') continue;
-    cue.fadeOut = !cues.some((o) => o !== cue && o.effect === 'color' && Math.abs(o.start - cue.end) <= CUT_EPS
-      && Array.from(cue.targets.preview).some((ch) => targetsHas(o, 'preview', ch)));
+    if (!constLevel(cue)) continue;
+    const same = (o) => o !== cue && o.effect === cue.effect && constLevel(o) && touches(cue, o);
+    cue.fadeOut = !isDropStart(cue.end) && !cues.some((o) => same(o) && Math.abs(o.start - cue.end) <= CUT_EPS);
+    cue.fadeIn = !cue.cut && !cues.some((o) => same(o) && Math.abs(o.end - cue.start) <= CUT_EPS);
   }
   // Culoarea de start a fiecărei tranziții = culoarea AFIȘATĂ chiar înainte de start, pe fiecare variantă:
   // strict (literal), preview (Simplu/Mediu: + estomparea la ieșire), intens (+ split de culoare).
@@ -557,9 +562,9 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
   }
 
   // N2: nivelul unui cue de culoare intră și iese în 1 beat (fără intrare pe un drop, fără ieșire dacă urmează altul).
-  function colorFade(cue, t) {
+  function levelFade(cue, t) {
     const bp = beatPos(t);
-    return (cue.cut ? 1 : smooth01(bp - cue.bpStart)) * (cue.fadeOut ? smooth01(cue.bpEnd - bp) : 1);
+    return (cue.fadeIn ? smooth01(bp - cue.bpStart) : 1) * (cue.fadeOut ? smooth01(cue.bpEnd - bp) : 1);
   }
 
   // Split de culoare (Intens): corpurile cu rangul de aceeași paritate ca blocul iau culoarea parteneră; la schimbarea
@@ -652,7 +657,7 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
           }
           break;
         case 'color': {
-          const colorLevel = active ? cue.intensity * (m === 'preview' ? colorFade(cue, t) : 1) : 0;
+          const colorLevel = active ? cue.intensity * (m === 'preview' ? levelFade(cue, t) : 1) : 0;
           for (let k = 0; k < tg.length; k++) {
             const ch = tg[k];
             if (active && colorLevel > st.level[ch]) st.level[ch] = colorLevel; // nivel constant (cu fade în preview), HTP
@@ -661,7 +666,8 @@ export function createCuePlayer(showCues, sceneApi, userOptions = {}) {
           break;
         }
         case 'sweep': {
-          const v = active ? cue.intensity * envelope(cue, t, m, safe) : 0;
+          const v = active ? cue.intensity * envelope(cue, t, m, safe)
+            * (m === 'preview' && cue.sync === 'free' ? levelFade(cue, t) : 1) : 0;
           const w = sweepWeight(cue, t, m);
           const energy = cue.section?.energyLevel;
           const motionOn = layered && layerEnabled('motion2d', level, energy, bpm);

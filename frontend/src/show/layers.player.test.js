@@ -170,3 +170,41 @@ test('netezime: două cue-uri care se termină deodată — estomparea pornește
   });
   assert.deepEqual(findJumps(createCuePlayer(show, api()), { complexity: 'simplu' }).slice(0, 3), []);
 });
+
+test('N2 pentru sweep: nivelul unui sweep free intră și iese în 1 beat', () => {
+  const show = makeShow({
+    sections: [{ type: 'build', energyLevel: 'mid', bars: 8 }],
+    cues: [{ fromBar: 1, toBar: 4, group: 'back', effect: 'sweep', sync: 'free', intensity: 0.9, color: '#ffffff', params: { range: 40, phaseSpread: 0.2, speed: 0.5 } }],
+  });
+  const p = createCuePlayer(show, api());
+  const lvl = (t) => ch(p.evaluate(t), 'fx-back-0').intensity;
+  assert.ok(Math.abs(lvl(2.25) - 0.45) <= 0.05, `intrare ${lvl(2.25)}`);
+  assert.ok(Math.abs(lvl(7.75) - 0.45) <= 0.05, `ieșire ${lvl(7.75)}`);
+  assert.deepEqual(findJumps(p, { complexity: 'simplu' }).slice(0, 3), []);
+});
+
+test('N2 la continuare: două cue-uri color/sweep lipite pe aceleași corpuri nu fac „gaură”', () => {
+  const show = makeShow({
+    sections: [{ type: 'build', energyLevel: 'mid', bars: 8 }],
+    cues: [
+      { fromBar: 0, toBar: 4, group: 'front', effect: 'color', sync: 'free', intensity: 1, color: '#ff0000', params: { transitionBeats: 0 } },
+      { fromBar: 4, toBar: 8, group: 'front', effect: 'color', sync: 'free', intensity: 1, color: '#0000ff', params: { transitionBeats: 0 } },
+      { fromBar: 0, toBar: 4, group: 'back', effect: 'sweep', sync: 'free', intensity: 0.8, color: '#ffffff', params: { range: 40, phaseSpread: 0.2, speed: 0.5 } },
+      { fromBar: 4, toBar: 8, group: 'back', effect: 'sweep', sync: 'free', intensity: 0.8, color: '#ffffff', params: { range: 40, phaseSpread: 0.2, speed: 1 } },
+    ],
+  });
+  const s = createCuePlayer(show, api()).evaluate(8.25);
+  assert.ok(ch(s, 'fx-front-0').intensity > 0.99, `color ${ch(s, 'fx-front-0').intensity}`);
+  assert.ok(ch(s, 'fx-back-0').intensity > 0.79, `sweep ${ch(s, 'fx-back-0').intensity}`);
+});
+
+test('findJumps prinde un salt de intensitate pe o sursă constantă', () => {
+  const show = makeShow({
+    sections: [{ type: 'drop', energyLevel: 'high', bars: 2 }, { type: 'build', energyLevel: 'mid', bars: 6 }],
+    cues: [{ section: 1, fromBar: 0, toBar: 6, group: 'front', effect: 'color', sync: 'free', intensity: 1, color: '#ff0000', params: { transitionBeats: 0 } }],
+  });
+  const p = createCuePlayer(show, api());
+  const strictP = createCuePlayer(show, api(), { mode: 'strict' });
+  assert.ok(findJumps(strictP, { complexity: 'intens' }).some((j) => j.kind === 'level'), 'strict sare (fără fade)');
+  assert.deepEqual(findJumps(p, { complexity: 'intens' }).filter((j) => j.kind === 'level'), []);
+});
