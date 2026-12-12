@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { TrussBuilder } from '../../scene/stageStructure.js';
 import { PORTAL_STAGE, FRONT_Z } from './portalConfig.js';
 import { buildPortalRing } from './portalRing.js';
 import { makeLedTexture, ledPlane } from './ledSurface.js';
+import { buildTrussTower, buildLineArray } from './trussRig.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // THE PORTAL — arhitectura scenei. Faza 3: portalul detaliat (portalRing.js) și aripile detaliate (aici);
-// truss, boxe, deck și pupitru sunt încă simple (fazele 4–5).
+// truss și boxe în trussRig.js; deck și pupitru sunt încă simple (faza 5).
 // Toate ecranele sunt stinse (material negru, fără emisie); nu există lumini de show.
 
 const zAt = (d) => FRONT_Z + d; // adâncime față de marginea din față a deck-ului → z în lume
@@ -29,6 +29,8 @@ function makeMaterials(track) {
     cable: std({ name: 'cable', color: 0x1c3550, metalness: 0, roughness: 0.6 }),
     deck: std({ name: 'stage-deck', color: 0x161719, metalness: 0.1, roughness: 0.72 }),
     truss: std({ name: 'truss-alu', color: 0xb9bdc3, metalness: 0.8, roughness: 0.35 }),
+    trussJoint: std({ name: 'truss-joint', color: 0x8e9298, metalness: 0.85, roughness: 0.3 }),
+    hoist: std({ name: 'chain-hoist', color: 0x2e3034, metalness: 0.4, roughness: 0.55 }),
     speaker: std({ name: 'speaker-black', color: 0x0f1011, metalness: 0.05, roughness: 0.85 }),
     caseBody: std({ name: 'flightcase', color: 0x16171a, metalness: 0.1, roughness: 0.6 }),
   };
@@ -210,56 +212,6 @@ function buildWing(cfg, side, mats, track) {
   return { group, screens, mounts };
 }
 
-function buildTrussTower(cfg, side, mats, track) {
-  const t = cfg.truss;
-  const z = zAt(t.d);
-  const tb = new TrussBuilder();
-  tb.box(new THREE.Vector3(side * t.x, t.base, z), new THREE.Vector3(side * t.x, t.top, z), t.size);
-  // brațul de sus: înclinat spre exterior și ușor spre public; de el atârnă line array-ul
-  const a = t.arm;
-  tb.box(new THREE.Vector3(side * a.inner, t.top + a.rise, z), new THREE.Vector3(side * a.outer, t.top - a.drop, z - a.forward), t.size * 0.8);
-  const { group } = tb.build(mats.truss);
-  group.name = side > 0 ? 'truss-tower-L' : 'truss-tower-R';
-  return group;
-}
-
-function buildLineArray(cfg, side, mats, track) {
-  const la = cfg.lineArray;
-  const [bw, bh, bd] = la.box;
-  const group = new THREE.Group();
-  group.name = side > 0 ? 'line-array-L' : 'line-array-R';
-  group.position.set(side * la.x, la.top, zAt(la.d));
-  const geo = track(new THREE.BoxGeometry(bw, bh, bd));
-  // J-curve: articulat în muchia din față-sus; fiecare cutie se înclină în jos, baza se curbează spre scenă.
-  const p = new THREE.Vector3();
-  const e = new THREE.Euler();
-  const off = new THREE.Vector3();
-  for (let i = 0; i < la.boxes; i++) {
-    const a = THREE.MathUtils.degToRad(la.splayDeg[i] ?? la.splayDeg.at(-1));
-    e.set(-a, 0, 0);
-    const m = new THREE.Mesh(geo, mats.speaker);
-    m.name = `line-array-cabinet-${i + 1}`;
-    m.rotation.copy(e);
-    m.position.copy(p).add(off.set(0, -bh / 2, bd / 2).applyEuler(e));
-    group.add(m);
-    p.add(off.set(0, -bh - 0.02, 0).applyEuler(e));
-  }
-  // cadrul de suspendare + două tije până sub brațul de truss (atârnă vizibil de el)
-  group.add(box('line-array-frame', mats.darkMetal, [-bw / 2 - 0.05, 0, 0], [bw / 2 + 0.05, 0.18, bd], track));
-  const t = cfg.truss;
-  const a = t.arm;
-  const rods = [];
-  for (const dx of [-0.75, 0.75]) {
-    const xw = la.x + dx; // pe partea +X; oglindirea vine din poziția grupului
-    const k = (xw - a.inner) / (a.outer - a.inner);
-    const yArm = t.top + a.rise + k * (-a.drop - a.rise) - t.size * 0.4;
-    const zArm = zAt(t.d) - k * a.forward;
-    rods.push(beam(new THREE.Vector3(side * dx, 0.18, bd / 2), new THREE.Vector3(side * dx, yArm - la.top, zArm - zAt(la.d)), 0.04));
-  }
-  group.add(instancedBeams('line-array-rigging', rods, mats.darkMetal, track));
-  return group;
-}
-
 function buildDecks(cfg, mats, track) {
   const group = new THREE.Group();
   group.name = 'performance-deck';
@@ -341,8 +293,9 @@ export function buildPortalStage(cfg = PORTAL_STAGE) {
     root.add(wing.group);
     screens.push(...wing.screens);
     mounts.push(wing.mounts);
-    root.add(buildTrussTower(cfg, side, mats, track));
-    root.add(buildLineArray(cfg, side, mats, track));
+    const tower = buildTrussTower(cfg, side, mats, track, zAt);
+    root.add(tower.group);
+    root.add(buildLineArray(cfg, side, mats, track, zAt, tower));
   }
   root.add(buildDecks(cfg, mats, track));
   const booth = buildBooth(cfg, mats, track);

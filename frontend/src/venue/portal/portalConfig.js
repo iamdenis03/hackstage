@@ -66,8 +66,11 @@ export const PORTAL_STAGE = {
     postSpacing: 2.5,  // distanța maximă între stâlpii schelei
     post: 0.1,         // secțiunea țevilor de schelă
   },
-  truss: { x: 18.9, d: 7.6, base: 5.58, top: 21.5, size: 1.0, arm: { inner: 18.3, outer: 21.7, rise: 0.6, drop: 0.9, forward: 2.0 } },
-  lineArray: { x: 20.0, d: 5.6, top: 20.0, boxes: 10, box: [2.1, 0.96, 1.3], splayDeg: [0, 0.5, 1, 1.5, 2.5, 3.5, 5, 6.5, 8, 9.5] },
+  // Turnurile: box truss 1 m (corzi Ø 60 mm, zăbrele Ø 38 mm, tronsoane de 2 m), pe platforma nivelului 1;
+  // sus, un braț în consolă care coboară spre exterior și vine spre public, deasupra line array-ului.
+  truss: { x: 19.1, d: 7.6, base: 5.58, top: 21.5, size: 1.0, tube: { chord: 0.03, brace: 0.019, section: 2.0 },
+    arm: { outer: 22.0, drop: 0.9, forward: 3.6, size: 0.8 } },
+  lineArray: { x: 20.5, d: 5.6, top: 20.0, boxes: 10, box: [2.1, 0.96, 1.3], splayDeg: [0, 0.5, 1, 1.5, 2.5, 3.5, 5, 6.5, 8, 9.5] },
   // Puncte de prindere pentru astronautul de mai târziu (doar Object3D, fără geometrie).
   astronaut: { gloveClock: [10, 2], bodyBehind: 4.5, bodyHeight: 26 },
 };
