@@ -10,6 +10,7 @@ import { buildScene } from './scene/buildScene.js';
 import { VolumetricPass } from './scene/VolumetricPass.js';
 import { ATMOSPHERE, BEAM_PROFILES, QUALITY_PRESETS } from './scene/beamProfiles.js';
 import { BEAM_TESTS } from './scene/beamTest.js';
+import './ui/panel.js'; // D5: panoul de upload/prompt; emite hs:scene, hs:track, hs:show pe window
 import mockSceneConfig from '../../shared/mocks/scene-config.example.json';
 
 const TRACK_URL = '/demo.mp3';
