@@ -14,6 +14,7 @@ import { VolumetricPass } from './scene/VolumetricPass.js';
 import { ATMOSPHERE, BEAM_PROFILES, QUALITY_PRESETS } from './scene/beamProfiles.js';
 import { BEAM_TESTS } from './scene/beamTest.js';
 import { createCuePlayer } from './show/cuePlayer.js';
+import './ui/panel.js'; // D5: panoul de upload/prompt; emite hs:scene, hs:track, hs:show pe window
 import mockSceneConfig from '../../shared/mocks/scene-config.example.json';
 import mockShowCues from '../../shared/mocks/show-cues.example.json';
 
