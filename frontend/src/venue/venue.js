@@ -14,9 +14,12 @@ const VIEWS = {
   threeq: { el: 10, az: 38, dist: 85, target: [0, 10, FRONT_Z + 9], fov: 24 },
   side: { el: 5, az: 90, dist: 85, target: [0, 11, FRONT_Z + 9], fov: 24 },
   rear: { el: 14, az: 145, dist: 85, target: [0, 11, FRONT_Z + 9], fov: 24 },
-  portal: { el: 6, az: 18, dist: 38, target: [0, 12, 0], fov: 32 },
-  wings: { el: 8, az: 22, dist: 34, target: [20, 9, FRONT_Z + 6], fov: 32 },
-  truss: { el: 4, az: 25, dist: 24, target: [19.5, 17, FRONT_Z + 1], fov: 34 },
+  portal: { el: 6, az: 28, dist: 42, target: [0, 11.5, 0], fov: 34 },
+  wings: { el: 8, az: 22, dist: 34, target: [20, 8, FRONT_Z + 9], fov: 32 },
+  truss: { el: 4, az: 25, dist: 24, target: [19.5, 15, FRONT_Z + 7.5], fov: 34 },
+  portalclose: { el: 3, az: 0, dist: 60, target: [0, 12.3, 0], fov: 26 },
+  buttress: { el: 6, az: -24, dist: 22, target: [10.5, 5.5, -2], fov: 34 },
+  ringdetail: { el: 8, az: 30, dist: 16, target: [-9, 17, -1.5], fov: 32 },
 };
 
 export function setupVenue(name, ctx) {
@@ -35,7 +38,7 @@ export function setupVenue(name, ctx) {
   const lights = new THREE.Group();
   lights.name = 'inspection-lights';
   lights.add(new THREE.HemisphereLight(0xdfe4ea, 0x2a2826, 0.35));
-  const key = new THREE.DirectionalLight(0xffffff, 1.6);
+  const key = new THREE.DirectionalLight(0xffffff, 1.3);
   key.position.set(30, 45, FRONT_Z - 60);
   const fill = new THREE.DirectionalLight(0xffffff, 0.5);
   fill.position.set(-50, 20, FRONT_Z - 30);

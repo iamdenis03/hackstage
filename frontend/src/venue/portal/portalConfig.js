@@ -1,52 +1,74 @@
 // THE PORTAL — dimensiunile scenei, într-un singur loc (metri). Convenția aplicației: Y în sus, X = lățimea,
 // publicul la -Z (fața scenei spre -Z), solul la Y = 0, axa scenei la X = 0. Văzut din public, +X e în STÂNGA.
 //
-// Măsurate pe poza de referință (1672×941): scara ≈ 0,034 m/px (portalul = 24 m), camera ridicată ~15°,
-// deci tot ce e mai în spate apare mai sus în poză (corectat la ridicarea fiecărui nivel). Distanțele „d”
-// sunt adâncimi în spatele marginii din față a scenei (apron).
+// Măsurate pe poza de referință (1672×941): scara ≈ 0,0343 m/px (portalul = 24 m); camera aproape ortografică,
+// ridicată ~15°, deci ce e mai în spate apare mai sus (+0,259 m aparent pe metru de adâncime). „d” = adâncimea
+// față de marginea din față a deck-ului. Pe poză: deck-ul e unul singur, jos (~1,8 m), cu scări de pe sol; aripile
+// ating solul la d ≈ 6,6, pupitrul e la d ≈ 10, iar portalul se sprijină pe deck la d ≈ 18,5.
 //
-// Abateri față de propunerea din card (după referință):
-//  - ecranul rotund: Ø 15,8 m, nu 18,5. În poză raportul interior/exterior e 0,65, nu 0,77.
+// Abateri față de propunerea din card:
 //  - lățimea totală ≈ 56 m (din poză), nu 60.
-//  - turnurile de truss stau pe nivelul 1 al aripii (baza la 6,9 m), cu vârful la ~24,7 m.
+//  - ecranul LED: Ø 18 m + garnitura neagră → deschiderea neagră vizibilă Ø 18,4 m (77% din inel), cum s-a cerut.
+//    Măsurat pe poză, discul LED singur are ~0,67–0,70 din inel; partea închisă la culoare a ramei interioare
+//    face ca deschiderea să pară mai mare. Valoarea e una singură (portal.ledR) dacă vrem să revenim.
 
-export const FRONT_Z = -14.5; // marginea din față a apron-ului; portalul are centrul la z = 0
+export const FRONT_Z = -20; // marginea din față a deck-ului; centrul portalului e la z = 0 (d = 20)
 
 export const PORTAL_STAGE = {
   portal: {
-    center: [0, 12.7, 0],
+    center: [0, 11.22, 0],
     outerR: 12,
-    innerR: 8.0,     // = raza ecranului LED
-    depth: 3.5,      // adâncimea axială (în poză ecranul stă mult în spatele feței: se vede peretele interior jos)
-    segments: 192,   // rezoluția unghiulară (silueta nu trebuie să pară poligonală)
-    ledRecess: 3.2,  // cât de adânc stă ecranul față de fața ramei
+    depth: 3.0,       // adâncimea axială a inelului
+    segments: 256,    // rezoluția unghiulară (silueta nu trebuie să pară poligonală)
+    ledR: 9.0,        // ecranul LED (plat, circular)
+    ledRecess: 2.0,   // cât stă ecranul în spatele feței inelului (pe poză se vede peretele interior de jos)
+    // Straturile inelului, din interior spre exterior (raze în m; z = adâncimea față de fața inelului, spre spate):
+    //  garnitură cu fante → bandă interioară luminoasă (plăci teșite) → canal de montaj adânc pentru corpuri →
+    //  bandă exterioară (două rânduri de plăci decalate) → buză exterioară proeminentă → cilindrul exterior.
+    layers: {
+      gasket: { r0: 9.0, r1: 9.25, z: 0.4, slots: 96 },
+      inner: { r0: 9.25, r1: 10.0, base: 0.14, tiles: 48, raise: 0.1 },
+      channel: { r0: 10.0, r1: 10.45, z: 0.7 },
+      outer: { r0: 10.45, r1: 11.7, base: 0.18, rows: 2, tiles: 24, raise: 0.12 },
+      rim: { r0: 11.7, z: -0.2, bolts: 96 },
+    },
+    tileGap: 0.05,       // rostul dintre plăci (m)
+    insetEvery: 3,       // pe rândul exterior: fiecare a 3-a placă e mai închisă
+    brackets: [0, 180],  // clemele orizontale de la ora 3 și ora 9 (grade de la +X)
+    // Canalul cu fâșii roșii din banda exterioară, jos (oglindit), ca în poză.
+    accent: { arcs: [[-63, -37]] },
+    // Puncte de montaj pentru corpuri (stinse; doar suporturi rotunde + Object3D cu nume).
+    mounts: { outer: { from: 8, to: 172, n: 23 }, channel: { n: 24 } },
   },
-  // Contraforturile din stânga-jos și dreapta-jos (de la inel la deck), conturul pentru partea +X.
-  // „Piciorul” umple colțul dintre arcul de jos al inelului, deck și verticala x = footX (silueta din poză).
-  portalSupport: { footX: 11.3, depth: 3.0 },
-  apron: { width: 31, depth: 4, height: 1.75 },          // platforma joasă din față
-  deck: { width: 26.6, depth: 12.5, height: 2.8 },      // deck-ul principal (de la apron până în spatele portalului)
-  stairs: { width: 2.8, steps: 4 },                     // din apron pe deck, la centru
-  booth: { width: 6, height: 1.5, depth: 1.8, d: 8.5 }, // pupitrul DJ (d = fața lui)
-  flightCases: { size: [1.6, 0.9, 1.0], rows: [{ x0: 3.4, n: 3, d: 9.2 }] }, // de oglindit
+  // Contraforturile de jos: pană care îmbrățișează arcul inelului, cu fața exterioară diagonală până pe deck.
+  // Contraforturile de jos: pană din arcul inelului (de la -20° până la deck) cu fața exterioară diagonală până la
+  // x = footX; pe față: o curea diagonală în relief, o placă triunghiulară și o nervură pe muchia exterioară.
+  buttress: { fromDeg: -20, footX: 12.6, depth: 3.3 },
+  // Deck-ul: o singură platformă; partea din față e mai lată (iese în fața aripilor), cea din spate
+  // stă între aripi și ajunge până în spatele portalului.
+  deck: { height: 1.8, front: { width: 31, d1: 6.6 }, rear: { width: 26.6, d1: 22 } },
+  stairs: { width: 2.8, steps: 6, tread: 0.3 },         // de pe sol pe deck, la centru (ca în poză)
+  booth: { width: 6, height: 1.3, depth: 1.8, d: 9.9 }, // pupitrul DJ (d = fața lui)
+  flightCases: { size: [1.5, 1.0, 1.0], rows: [{ x0: 3.2, n: 3, d: 10.1 }, { x0: 10.4, n: 1, d: 14.5 }] }, // de oglindit
   // Aripile: 4 niveluri pe fiecare parte, de jos în sus. x0..x1 = de la portal spre exterior (partea +X),
-  // y0 = baza ecranului, h = înălțimea ecranului, d = cât de în spate e fața nivelului.
+  // y0 = baza ecranului, h = înălțimea ecranului, d = fața nivelului. Fiecare nivel: ecran + carcasă
+  // îngustă + platformă orizontală deasupra (pe ea vor sta corpurile) + schelă deschisă dedesubt.
   wing: {
-    riserHeight: 3.55, // scaffold-ul de sub nivelul 1
     levels: [
-      { x0: 13.3, x1: 27.8, y0: 3.55, h: 3.6, d: 0 },
-      { x0: 11.5, x1: 26.6, y0: 7.35, h: 3.45, d: 2 },
-      { x0: 12.1, x1: 24.7, y0: 10.85, h: 3.15, d: 4 },
-      { x0: 12.1, x1: 18.1, y0: 14.05, h: 3.0, d: 6 },
+      { x0: 13.3, x1: 27.8, y0: 1.78, h: 3.62, d: 6.6 },
+      { x0: 11.5, x1: 26.6, y0: 5.57, h: 3.49, d: 8.6 },
+      { x0: 12.1, x1: 24.7, y0: 9.24, h: 3.03, d: 10.2, depth: 5.0 },
+      { x0: 12.1, x1: 18.1, y0: 12.48, h: 2.98, d: 11.8, depth: 6.9 }, // ajunge până la inel
     ],
-    depth: 3.2,        // adâncimea fiecărui nivel (nivelul de deasupra stă pe spatele lui, retras cu 2 m)
-    // Structura din spatele treptelor, până la portal: ascunsă din camera de referință (sub nivelul 3),
-    // dar leagă aripa de portal în vederile laterale (altfel aripile par lipite pe un fundal gol).
-    backing: { x0: 12.1, x1: 24.7, d0: 9.2, d1: 16, top: 10.8 },
-    screenDepth: 0.35, // grosimea panoului LED
+    depth: 3.2,        // adâncimea implicită a unui nivel; următorul e retras și stă pe spatele lui
+    screenDepth: 0.3,  // grosimea panoului LED
+    housing: 0.9,      // carcasa din spatele ecranului
+    platform: 0.15,    // grosimea platformei de deasupra (stă la 3 cm peste ecran)
+    postSpacing: 2.5,  // distanța maximă între stâlpii schelei
+    post: 0.1,         // secțiunea țevilor de schelă
   },
-  truss: { x: 18.9, d: 1, base: 7.15, top: 24.7, size: 1.0, arm: { inner: 18.3, outer: 21.9, rise: 0.6, drop: 1.3, forward: 1.0 } },
-  lineArray: { x: 20.0, d: -0.4, top: 21.4, boxes: 10, box: [2.1, 0.92, 1.3], splayDeg: [0, 0.5, 1, 1.5, 2.5, 3.5, 5, 6.5, 8, 9.5] },
+  truss: { x: 18.9, d: 7.6, base: 5.58, top: 21.5, size: 1.0, arm: { inner: 18.3, outer: 21.7, rise: 0.6, drop: 0.9, forward: 2.0 } },
+  lineArray: { x: 20.0, d: 5.6, top: 20.0, boxes: 10, box: [2.1, 0.96, 1.3], splayDeg: [0, 0.5, 1, 1.5, 2.5, 3.5, 5, 6.5, 8, 9.5] },
   // Puncte de prindere pentru astronautul de mai târziu (doar Object3D, fără geometrie).
   astronaut: { gloveClock: [10, 2], bodyBehind: 4.5, bodyHeight: 26 },
 };

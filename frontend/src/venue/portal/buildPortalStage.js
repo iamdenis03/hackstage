@@ -1,22 +1,30 @@
 import * as THREE from 'three';
 import { TrussBuilder } from '../../scene/stageStructure.js';
 import { PORTAL_STAGE, FRONT_Z } from './portalConfig.js';
+import { buildPortalRing } from './portalRing.js';
 
-// THE PORTAL — FAZA 1 (blockout): volumele principale, la proporțiile din referință.
-// Detaliile (profilul inelelor, panourile, ramele ecranelor, zăbrelele reale, grilajele) vin în fazele 2–6.
-// Toate ecranele sunt stinse (material negru, fără emisie); corpurile de lumină nu există încă.
+// THE PORTAL — arhitectura scenei. Faza 2: portalul detaliat (portalRing.js). Aripile au ecran + carcasă +
+// platformă pe schelă deschisă (detaliile lor vin în faza 3); truss, boxe, deck și pupitru sunt încă simple.
+// Toate ecranele sunt stinse (material negru, fără emisie); nu există lumini de show.
 
-const zAt = (d) => FRONT_Z + d; // adâncime față de marginea apron-ului → z în lume
+const zAt = (d) => FRONT_Z + d; // adâncime față de marginea din față a deck-ului → z în lume
 
 function makeMaterials(track) {
   const std = (o) => track(new THREE.MeshStandardMaterial(o));
   return {
-    silver: std({ name: 'portal-silver', color: 0xa3a7ad, metalness: 0.7, roughness: 0.4 }),
-    silverDark: std({ name: 'portal-recess', color: 0x5d6168, metalness: 0.7, roughness: 0.48 }),
+    silverLight: std({ name: 'portal-cladding', color: 0xa2a6ac, metalness: 0.7, roughness: 0.44 }),
+    silver: std({ name: 'portal-silver', color: 0x8e9299, metalness: 0.75, roughness: 0.42 }),
+    silverDark: std({ name: 'portal-frame', color: 0x6a6e75, metalness: 0.75, roughness: 0.45 }),
+    recess: std({ name: 'portal-recess', color: 0x2b2d31, metalness: 0.6, roughness: 0.55 }),
+    insetPanel: std({ name: 'portal-inset', color: 0x4a4d53, metalness: 0.65, roughness: 0.5 }),
+    seam: std({ name: 'portal-seam', color: 0x1a1b1e, metalness: 0.4, roughness: 0.7 }),
+    bolt: std({ name: 'bolt', color: 0xcfd2d6, metalness: 0.9, roughness: 0.3 }),
+    accent: std({ name: 'portal-accent', color: 0x7a2327, metalness: 0.3, roughness: 0.5 }),
     darkMetal: std({ name: 'dark-structural', color: 0x2a2c30, metalness: 0.55, roughness: 0.55 }),
+    scaffold: std({ name: 'scaffold-steel', color: 0x7d8187, metalness: 0.7, roughness: 0.45 }),
     black: std({ name: 'matte-black', color: 0x121315, metalness: 0.1, roughness: 0.8 }),
     led: std({ name: 'led-inactive', color: 0x0c0d0f, metalness: 0.15, roughness: 0.32 }),
-    deck: std({ name: 'stage-deck', color: 0x1f2124, metalness: 0.1, roughness: 0.72 }),
+    deck: std({ name: 'stage-deck', color: 0x161719, metalness: 0.1, roughness: 0.72 }),
     truss: std({ name: 'truss-alu', color: 0xb9bdc3, metalness: 0.8, roughness: 0.35 }),
     speaker: std({ name: 'speaker-black', color: 0x0f1011, metalness: 0.05, roughness: 0.85 }),
     caseBody: std({ name: 'flightcase', color: 0x16171a, metalness: 0.1, roughness: 0.6 }),
@@ -32,79 +40,89 @@ function box(name, mat, [x0, y0, z0], [x1, y1, z1], track) {
   return m;
 }
 
-// Inel plat extrudat pe Z (fața spre -Z), centrat pe z = 0 local.
-function ringGeometry(rOut, rIn, depth, segments) {
-  const shape = new THREE.Shape();
-  shape.absarc(0, 0, rOut, 0, Math.PI * 2, false);
-  const hole = new THREE.Path();
-  hole.absarc(0, 0, rIn, 0, Math.PI * 2, true);
-  shape.holes.push(hole);
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: segments });
-  g.translate(0, 0, -depth / 2);
-  return g;
+// Matrice pentru o bară de secțiune s între punctele a și b (cub unitate scalat).
+const _up = new THREE.Vector3(0, 1, 0);
+const _dir = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+function beam(a, b, s) {
+  _dir.subVectors(b, a);
+  const len = _dir.length();
+  _q.setFromUnitVectors(_up, _dir.normalize());
+  return new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), _q, new THREE.Vector3(s, len, s));
 }
 
-function buildPortal(cfg, mats, track) {
-  const p = cfg.portal;
-  const group = new THREE.Group();
-  group.name = 'portal';
-  group.position.fromArray(p.center);
-  const seg = p.segments / 2; // curveSegments se aplică pe fiecare jumătate de arc
-  const frameIn = p.innerR + 0.7;
-  const outer = new THREE.Mesh(track(ringGeometry(p.outerR, frameIn, p.depth, seg)), mats.silver);
-  outer.name = 'portal-outer-ring';
-  const innerDepth = p.ledRecess - 0.3; // peretele interior: de la fața retrasă până la ecran
-  const inner = new THREE.Mesh(track(ringGeometry(frameIn, p.innerR, innerDepth, seg)), mats.silverDark);
-  inner.name = 'portal-inner-frame';
-  inner.position.z = -p.depth / 2 + 0.3 + innerDepth / 2;
-  const led = new THREE.Mesh(track(new THREE.CircleGeometry(p.innerR, p.segments)), mats.led);
-  led.name = 'screen-portal';
-  led.rotation.y = Math.PI; // fața spre public (-Z)
-  led.position.z = -p.depth / 2 + p.ledRecess;
-  group.add(outer, inner, led);
-
-  // Contraforturi: din inel până pe deck, oglindite.
-  const s = cfg.portalSupport;
-  const deckY = cfg.deck.height - p.center[1]; // nivelul deck-ului, local
-  const f0 = Math.asin(Math.max(-1, deckY / p.outerR));     // unghiul unde inelul atinge deck-ul (partea +X)
-  const f1 = -Math.acos(Math.min(1, s.footX / p.outerR));   // unghiul unde inelul atinge verticala footX
-  for (const side of [1, -1]) {
-    const pts = [new THREE.Vector2(side * s.footX, deckY)];
-    for (let i = 0; i <= 24; i++) {
-      const f = f0 + (f1 - f0) * (i / 24);
-      pts.push(new THREE.Vector2(side * p.outerR * Math.cos(f), p.outerR * Math.sin(f)));
-    }
-    const g = track(new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: s.depth, bevelEnabled: false }));
-    g.translate(0, 0, -s.depth / 2);
-    const m = new THREE.Mesh(g, mats.silver);
-    m.name = side > 0 ? 'portal-support-L' : 'portal-support-R'; // L/R = văzut din public
-    group.add(m);
-  }
-  return { group, screen: led };
+function instancedBeams(name, matrices, mat, track) {
+  const m = new THREE.InstancedMesh(track(new THREE.BoxGeometry(1, 1, 1)), mat, matrices.length);
+  matrices.forEach((mx, i) => m.setMatrixAt(i, mx));
+  m.computeBoundingSphere();
+  m.name = name;
+  return m;
 }
 
+// Aripa: fiecare nivel = ecran LED + ramă + carcasă îngustă + platformă deasupra, pe o schelă deschisă
+// (stâlpi, traverse, contravântuiri în X) și un panou închis la spate. Modul e construit pentru partea +X
+// și oglindit prin coordonate (nu prin scale negativ: normalele și UV-urile rămân corecte).
 function buildWing(cfg, side, mats, track) {
   const w = cfg.wing;
   const group = new THREE.Group();
   group.name = side > 0 ? 'wing-L' : 'wing-R';
   const X = (a, b) => (side > 0 ? [a, b] : [-b, -a]);
+  const V = (x, y, d) => new THREE.Vector3(side * x, y, zAt(d));
   const screens = [];
-  const l1 = w.levels[0];
-  const [rx0, rx1] = X(l1.x0, l1.x1);
-  group.add(box('wing-riser', mats.darkMetal, [rx0, 0, zAt(l1.d)], [rx1, w.riserHeight, zAt(l1.d + w.depth)], track));
+  const bars = [];
+  const fr = 0.08; // lățimea ramei din jurul ecranului
   w.levels.forEach((lv, i) => {
     const [x0, x1] = X(lv.x0, lv.x1);
     const zf = zAt(lv.d);
-    // carcasa nivelului (de sub ecran până deasupra lui, până în spate) + ecranul în față
-    // carcasa coboară până la sol (nivelul 1: până pe scaffold): treptele nu plutesc
-    group.add(box(`wing-level${i + 1}-enclosure`, mats.black, [x0, i === 0 ? w.riserHeight : 0, zf + w.screenDepth], [x1, lv.y0 + lv.h, zAt(lv.d + w.depth)], track));
-    const scr = box(`screen-wing${side > 0 ? 'L' : 'R'}-${i + 1}`, mats.led, [x0, lv.y0, zf], [x1, lv.y0 + lv.h, zf + w.screenDepth], track);
+    const top = lv.y0 + lv.h;
+    const tag = `${side > 0 ? 'L' : 'R'}${i + 1}`;
+    const depth = lv.depth ?? w.depth;
+    const scr = box(`screen-wing${side > 0 ? 'L' : 'R'}-${i + 1}`, mats.led, [x0, lv.y0, zf], [x1, top, zf + w.screenDepth], track);
     group.add(scr);
     screens.push(scr);
+    group.add(box(`wing-${tag}-housing`, mats.black, [x0, lv.y0, zf + w.screenDepth], [x1, top, zf + w.housing], track));
+    // rama (4 benzi în fața marginilor ecranului)
+    for (const [a, b] of [
+      [[x0, top - fr, zf - 0.03], [x1, top, zf]],
+      [[x0, lv.y0, zf - 0.03], [x1, lv.y0 + fr, zf]],
+      [[x0, lv.y0, zf - 0.03], [x0 + fr, top, zf]],
+      [[x1 - fr, lv.y0, zf - 0.03], [x1, top, zf]],
+    ]) group.add(box(`wing-${tag}-frame`, mats.darkMetal, a, b, track));
+    // platforma de deasupra (pe ea vor sta corpurile), cu buză în față
+    const py = top + 0.03;
+    group.add(box(`wing-${tag}-platform`, mats.deck, [x0 - 0.1, py, zf - 0.12], [x1 + 0.1, py + w.platform, zAt(lv.d + depth)], track));
+    // panoul de la spate: ascunde interiorul, de la sol până la platformă
+    group.add(box(`wing-${tag}-back`, mats.black, [x0, 0, zAt(lv.d + depth) - 0.05], [x1, py, zAt(lv.d + depth)], track));
+
+    // schela de sub nivel: rânduri de stâlpi (față doar la nivelul 1; altfel imediat în spatele nivelului de dedesubt)
+    const below = w.levels[i - 1];
+    const rows = [i === 0 ? lv.d + 0.15 : below.d + (below.depth ?? w.depth) + 0.12, lv.d + depth - 0.15];
+    const n = Math.max(2, Math.ceil((lv.x1 - lv.x0) / w.postSpacing) + 1);
+    const xs = Array.from({ length: n }, (_, k) => lv.x0 + 0.1 + ((lv.x1 - lv.x0 - 0.2) * k) / (n - 1));
+    const yTop = lv.y0 - 0.02;
+    const levelsY = [0.15];
+    for (let y = 1.8; y < yTop - 0.3; y += 1.8) levelsY.push(y);
+    levelsY.push(yTop - 0.05);
+    for (const d of rows) {
+      for (const x of xs) bars.push(beam(V(x, 0, d), V(x, yTop, d), w.post));
+      for (const y of levelsY) bars.push(beam(V(xs[0], y, d), V(xs.at(-1), y, d), w.post * 0.8));
+      // contravântuiri în X între stâlpi, pe fiecare tronson
+      for (let k = 0; k < n - 1; k++) {
+        for (let j = 0; j < levelsY.length - 1; j++) {
+          const ya = levelsY[j];
+          const yb = levelsY[j + 1];
+          if (yb - ya < 0.6) continue;
+          bars.push(beam(V(xs[k], ya, d), V(xs[k + 1], yb, d), w.post * 0.55));
+          bars.push(beam(V(xs[k + 1], ya, d), V(xs[k], yb, d), w.post * 0.55));
+        }
+      }
+    }
+    // traverse în adâncime, la capete și din 2 în 2 stâlpi
+    for (let k = 0; k < n; k += k === n - 2 ? 1 : 2) {
+      for (const y of [0.15, yTop - 0.05]) bars.push(beam(V(xs[k], y, rows[0]), V(xs[k], y, rows[1]), w.post * 0.8));
+    }
   });
-  const b = w.backing;
-  const [bx0, bx1] = X(b.x0, b.x1);
-  group.add(box('wing-backing', mats.darkMetal, [bx0, 0, zAt(b.d0)], [bx1, b.top, zAt(b.d1)], track));
+  group.add(instancedBeams(`wing-${side > 0 ? 'L' : 'R'}-scaffold`, bars, mats.scaffold, track));
   return { group, screens };
 }
 
@@ -142,25 +160,39 @@ function buildLineArray(cfg, side, mats, track) {
     group.add(m);
     p.add(off.set(0, -bh - 0.02, 0).applyEuler(e));
   }
-  // cadrul de suspendare
+  // cadrul de suspendare + două tije până sub brațul de truss (atârnă vizibil de el)
   group.add(box('line-array-frame', mats.darkMetal, [-bw / 2 - 0.05, 0, 0], [bw / 2 + 0.05, 0.18, bd], track));
+  const t = cfg.truss;
+  const a = t.arm;
+  const rods = [];
+  for (const dx of [-0.75, 0.75]) {
+    const xw = la.x + dx; // pe partea +X; oglindirea vine din poziția grupului
+    const k = (xw - a.inner) / (a.outer - a.inner);
+    const yArm = t.top + a.rise + k * (-a.drop - a.rise) - t.size * 0.4;
+    const zArm = zAt(t.d) - k * a.forward;
+    rods.push(beam(new THREE.Vector3(side * dx, 0.18, bd / 2), new THREE.Vector3(side * dx, yArm - la.top, zArm - zAt(la.d)), 0.04));
+  }
+  group.add(instancedBeams('line-array-rigging', rods, mats.darkMetal, track));
   return group;
 }
 
 function buildDecks(cfg, mats, track) {
   const group = new THREE.Group();
   group.name = 'performance-deck';
-  const a = cfg.apron;
   const d = cfg.deck;
-  group.add(box('apron', mats.deck, [-a.width / 2, 0, zAt(0)], [a.width / 2, a.height, zAt(a.depth)], track));
-  group.add(box('main-deck', mats.deck, [-d.width / 2, 0, zAt(a.depth)], [d.width / 2, d.height, zAt(a.depth + d.depth)], track));
-  // scări din apron pe deck-ul principal, la centru
+  const h = d.height;
+  const f = d.front;
+  const r = d.rear;
+  group.add(box('deck-front', mats.deck, [-f.width / 2, 0, zAt(0)], [f.width / 2, h, zAt(f.d1)], track));
+  group.add(box('deck-rear', mats.deck, [-r.width / 2, 0, zAt(f.d1)], [r.width / 2, h, zAt(r.d1)], track));
+  // fusta neagră din față (ușor în fața deck-ului)
+  group.add(box('deck-skirt', mats.black, [-f.width / 2, 0, zAt(0) - 0.04], [f.width / 2, h - 0.08, zAt(0)], track));
+  // scări de pe sol pe deck, la centru (treptele ies în fața deck-ului)
   const st = cfg.stairs;
-  const rise = (d.height - a.height) / st.steps;
-  const tread = 0.32;
+  const rise = h / st.steps;
   for (let i = 0; i < st.steps; i++) {
-    const zf = zAt(a.depth) - tread * (st.steps - i);
-    group.add(box(`stairs-step-${i + 1}`, mats.darkMetal, [-st.width / 2, a.height, zf], [st.width / 2, a.height + rise * (i + 1), zAt(a.depth)], track));
+    const zf = zAt(0) - st.tread * (st.steps - i);
+    group.add(box(`stairs-step-${i + 1}`, mats.darkMetal, [-st.width / 2, 0, zf], [st.width / 2, rise * (i + 1), zAt(0)], track));
   }
   return group;
 }
@@ -215,7 +247,7 @@ export function buildPortalStage(cfg = PORTAL_STAGE) {
   root.name = 'stage-the-portal';
   const screens = [];
 
-  const portal = buildPortal(cfg, mats, track);
+  const portal = buildPortalRing(cfg, cfg.deck.height, mats, track);
   root.add(portal.group);
   screens.push(portal.screen);
   for (const side of [1, -1]) {
@@ -235,6 +267,7 @@ export function buildPortalStage(cfg = PORTAL_STAGE) {
   return {
     root,
     screens, // toate stinse; numele încep cu „screen-”
+    mounts: portal.mounts, // puncte de montaj pentru corpuri (Object3D, fără lumină)
     anchors,
     materials: mats,
     dispose() {
