@@ -58,6 +58,7 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - (D3) Validarea pe un `$defs` se face cu `contracts.validator("scene-config").evolve(schema={"$ref": "<$id>#/$defs/photoClassification"})` — fără `$id` complet, `$ref`-ul relativ nu se rezolvă. Nu a fost nevoie de modificări în `contracts.py`.
 - (D3) Fallback-ul (fără cheie / LLM picat) NU se scrie în cache: altfel o poză încercată o dată offline ar rămâne pe template pentru totdeauna. Pentru demo offline, poza HALO trebuie trecută o dată cu cheia (atunci intră în cache).
 - (D3) Pe Sonnet 5.5 `thinking: disabled` dă 400, deci clasificarea merge cu thinking adaptiv + effort `low` ca să încapă în 20 s. Latența reală pe poze NU e măsurată (testele sunt fără rețea).
+- (D3, test real) 3 poze → 3 stageType diferite (outdoor → festival-main, club neon → club-small, teatru → stage-medium), 2,3–9,8 s. Club și teatru sunt ilustrații, nu fotografii; poza HALO încă netestată. Regula „outdoor ⇒ festival-main” e prea largă (o scenă mobilă de ~12 m iese festival-main); lăsată așa până avem o poză de festival mare. Paleta lua cerul/fundalul → regulă nouă în `CLASSIFY_SYSTEM`: doar culorile luminilor, primary saturat, la lumină de zi paletă potrivită stilului. Un retry ocazional (`attempts: 2`) nereproductibil; erorile se loghează acum (`classify attempt N invalid`).
 
 ## Ce urmează pentru mine (Denis), cu ore reale
 | Ora | Card | Rezumat |

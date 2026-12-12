@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 import os
 import re
 import time
@@ -21,6 +22,7 @@ from app.scene_templates import build_scene
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")  # nu suprascrie variabilele deja setate
 
+log = logging.getLogger("uvicorn.error")
 MAX_SIDE = 1568
 TIMEOUT_S = 20.0
 API_MEDIA = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "GIF": "image/gif"}
@@ -40,7 +42,7 @@ Decision rules:
   - "center-sides": a center screen plus separate screens on the left and right.
   - "led-wall": the back of the stage is one continuous LED wall.
 - lightDensity: count visible moving heads, beams and washes. "low" = under ~8, "mid" = ~8-20, "high" = more than ~20.
-- palette: the dominant light colors in the photo as 6-digit hex. primary = most present, secondary = second (may be dark), accent = highlight color.
+- palette: the colors of the stage LIGHTING (beams, washes, LED screens) as 6-digit hex. Ignore sky, walls, floor, crowd and set. primary = most present light color and must be bright and saturated (never near-black or near-white); secondary = second light color (may be dark); accent = highlight color. If the lights are off or the photo is in daylight, choose a palette that suits the stage style.
 
 If you are not sure, choose the closest option. Use only the enum values above, exactly as written."""
 
@@ -138,6 +140,7 @@ def classify(image_bytes: bytes, media_type: str, model: str) -> tuple[dict, int
                 return doc, attempt
             failure = LLMFailure("schema_invalid", "; ".join(errs))
         failure.attempts = attempt
+        log.warning("classify attempt %d invalid: %s | raw: %.300r", attempt, errs, text)
         messages += [{"role": "assistant", "content": text or "(empty)"},
                      {"role": "user", "content": "Your reply was not valid. Errors:\n- " + "\n- ".join(errs)
                       + "\nReply again with only the corrected JSON object."}]
