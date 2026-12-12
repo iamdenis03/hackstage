@@ -115,7 +115,7 @@ Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n
 - [ ] Secțiunile pe melodia de demo arată corect (`python -m app.audio_analysis melodie.mp3`).
 - [ ] Limitele de cost din UI: melodie > 10 min → mesaj 413 în panou; contorul zilnic `backend/cache/llm-budget.json` crește la fiecare apel. (Verificate doar în teste.)
 - [ ] Promptul nou după feedback-ul T4 (strobe doar pe `floor`, ≤ 8 Hz, sweep pe front/back): verificat doar în teste și pe textul promptului, nu pe un răspuns real al LLM-ului.
-- [ ] `./scripts/check.sh` pe Mac-ul lui Teodor (rulat doar pe Windows, în Git Bash).
+- [x] `./scripts/check.sh` pe Mac-ul lui Teodor: trece (72 de teste, build OK). Prima dată cere `backend/.venv` cu Python 3.12: `cd backend && python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
 - [ ] Spend limit setat în Anthropic Console (singura limită reală de bani).
 
 **Demo / export**
