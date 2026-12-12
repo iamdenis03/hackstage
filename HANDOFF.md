@@ -34,11 +34,12 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - `backend/tests/test_api.py` (11) + `test_analysis.py` (9, track sintetic 124 BPM generat în test) — 20 trec.
 - `backend/requirements.txt` — D1 + `librosa`, `soundfile` (instalat: librosa 1.0.1, libsndfile 1.2.2 → citește mp3 fără ffmpeg). Venv: `backend/.venv` (Python 3.12, ignorat de git).
 - `frontend/` (T1) — Vite 8 + three 0.187. `index.html` (canvas `#stage`, Play, div debug), `src/main.js` (renderer cu `preserveDrawingBuffer`, OrbitControls, composer Render→Bloom→Output, `registerRenderTarget`, bucla `composer.render(); afterRender()`), `src/engine/audioEngine.js` (singurul AudioContext, `loadTrack`, `startPlayback`, `stopPlayback`, `onPlaybackEnded`, `getSongTime`, `setUserOffsetMs`), `src/engine/exportInterface.js` (`getCanvas`, `getAudioContext`, `getAudioOutputNode`, `setExportMode`, `registerRenderTarget`, `afterRender`, `capturePngAfterRender`, `isExportMode`). `public/demo.mp3` = placeholder sintetic 124 BPM / 64 s, primul beat la 0 s (grila mock-ului).
+- `frontend/src/scene/buildScene.js` (T2) — `buildScene(sceneConfig, scene)` → `{fixtures, setFixture, screens, root, dispose}`. `main.js` încarcă mock-ul de scenă; camera e acum în public (z = -26), cu privirea spre scenă (+Z). `frontend/vite.config.js` = doar `server.fs.allow: ['..']`, ca dev server-ul să poată importa mock-urile din afara `frontend/`.
 
 **NU există (trebuie refăcute de la zero, din specificațiile din `PLAN.md`):**
 - `backend/app/llm.py` (D3/D4), `backend/app/scene_templates.py` (D3).
 - `backend/tests/fixtures/` și `scripts/` (`check.sh`, `make_test_track.py`, `make_mocks.py`). Track-ul sintetic e generat de `synth_track()` din `tests/test_analysis.py`.
-- `frontend/src/export/recorder.js` (Denis), `frontend/src/scene/`, `frontend/src/show/`.
+- `frontend/src/export/recorder.js` (Denis), `frontend/src/show/`.
 - `backend/media/` se creează la pornirea serverului (nu e în `.gitignore`). `backend/cache/` se creează la prima analiză.
 
 ## Ce am aflat testând
@@ -57,6 +58,8 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - (T1) `audioEngine.js`/`exportInterface.js` nu existau, deși cardul T1 spune „există deja”: au fost scrise după PLAN.md §4. `registerRenderTarget` primește opțional și `camera` (pentru aspect în modul export).
 - (T1) Chromium headless: după Play timpul crește ~1 s/s, `setExportMode(true)` → canvas 1280×720, PNG ~50 KB, fără erori în consolă. Sincronizarea reală NU e verificată (headless n-are boxe).
 - (T1) `demo.mp3` codat cu LAME are ~25 ms encoder delay (ffprobe `start_time=0.025`); dacă browserul nu-l taie, beat-ul vine cu ~25 ms mai târziu → se compensează din slider-ul de offset.
+- (T2) Mock-ul de scenă are 16 beam + 2 wash + 2 strobe (18 conuri, nu 20 ca în card) și un singur truss real (rândul din spate, y = 14). Cele 8 beam-uri `front` stau pe podea (y = 0,5) cu tilt +30 spre public, deci din camera din public acoperă tot cadrul cu roșu. E problemă de look, nu de cod.
+- (T2) Publicul e la -Z: din camera din public, +X apare în **stânga** ecranului.
 
 ## Ce urmează pentru mine (Denis), cu ore reale
 | Ora | Card | Rezumat |

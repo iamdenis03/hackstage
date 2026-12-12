@@ -6,6 +6,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { loadTrack, startPlayback, getSongTime, getTrackDuration } from './engine/audioEngine.js';
 import { registerRenderTarget, afterRender, isExportMode } from './engine/exportInterface.js';
+import { buildScene } from './scene/buildScene.js';
+import mockSceneConfig from '../../shared/mocks/scene-config.example.json';
 
 const TRACK_URL = '/demo.mp3';
 
@@ -17,16 +19,16 @@ renderer.setSize(window.innerWidth, window.innerHeight, false);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05060a);
 
-// Coordonate: metri, y în sus, origine la marginea din față a scenei.
+// Coordonate: metri, y în sus, origine la marginea din față a scenei; scena spre +Z, publicul la -Z.
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 500);
-camera.position.set(0, 6, 22);
+camera.position.set(0, 7, -26);
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, 4, -6);
+controls.target.set(0, 6, 9);
 controls.enableDamping = true;
 controls.update();
 
-// Placeholder până la T2 (buildScene).
-scene.add(new THREE.GridHelper(40, 40, 0x334455, 0x1a2230));
+const sceneApi = buildScene(mockSceneConfig, scene);
+window.__hs = { sceneApi }; // doar pentru debug în consolă
 
 const composer = new EffectComposer(renderer);
 composer.setPixelRatio(renderer.getPixelRatio());
