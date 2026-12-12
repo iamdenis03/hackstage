@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hackstage.local/schemas/generate-show.response.schema.json",
+  "title": "POST /api/generate-show — response (200)",
+  "description": "Întotdeauna 200 cu un show valid: dacă LLM-ul pică, show-ul vine din reguli și meta.fallbackReason spune de ce. 4xx doar pentru request invalid / trackId necunoscut.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["showCues", "plan", "meta"],
+  "properties": {
+    "showCues": { "$ref": "show-cues.schema.json" },
+    "plan": { "$ref": "show-plan.schema.json" },
+    "meta": {
+      "type": "object", "additionalProperties": false,
+      "required": ["generator", "attempts", "latencyMs"],
+      "properties": {
+        "generator": { "enum": ["llm", "rules", "cache"] },
+        "attempts": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "latencyMs": { "type": "integer", "minimum": 0 },
+        "model": { "type": "string" },
+        "fallbackReason": { "enum": ["llm_error", "invalid_json", "schema_invalid", "timeout", "no_api_key"] }
+      }
+    }
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hackstage.local/schemas/show-cues.schema.json",
+  "title": "ShowCues",
+  "description": "Analiza audio + cue-uri pe intervale de timp. Player-ul aliniază efectele pe beats/downbeats după câmpul sync.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "trackId", "durationSec", "bpm", "beats", "downbeats", "energy", "sections", "cues", "generator"],
+  "properties": {
+    "version": { "const": "1.0" },
+    "trackId": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+    "durationSec": { "type": "number", "exclusiveMinimum": 0 },
+    "bpm": { "type": "number", "minimum": 60, "maximum": 200 },
+    "beats": { "$ref": "#/$defs/times" },
+    "downbeats": { "$ref": "#/$defs/times", "description": "Euristic: fiecare al 4-lea beat, faza aleasă după onset_strength." },
+    "energy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["rateHz", "values"],
+      "properties": {
+        "rateHz": { "const": 10 },
+        "values": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 } }
+      }
+    },
+    "sections": {
+      "type": "array", "minItems": 1, "maxItems": 24,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "type", "start", "end", "energyLevel"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^sec-[0-9]+$" },
+          "type": { "enum": ["intro", "build", "drop", "breakdown", "outro"] },
+          "start": { "type": "number", "minimum": 0 },
+          "end": { "type": "number", "exclusiveMinimum": 0 },
+          "energyLevel": { "enum": ["low", "mid", "high"] }
+        }
+      }
+    },
+    "cues": {
+      "type": "array", "maxItems": 400,
+      "items": { "$ref": "#/$defs/cue" }
+    },
+    "generator": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["rules", "llm", "cache"] },
+        "prompt": { "type": "string", "maxLength": 300 }
+      }
+    }
+  },
+  "$defs": {
+    "times": { "type": "array", "items": { "type": "number", "minimum": 0 } },
+    "hex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+    "cue": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "sectionId", "start", "end", "group", "effect", "sync", "intensity", "color", "params"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^cue-[0-9]+$" },
+        "sectionId": { "type": "string", "pattern": "^sec-[0-9]+$" },
+        "start": { "type": "number", "minimum": 0 },
+        "end": { "type": "number", "exclusiveMinimum": 0 },
+        "group": { "enum": ["all", "front", "back", "floor", "sides", "screens"] },
+        "fixtureIds": {
+          "type": "array", "minItems": 1, "maxItems": 32,
+          "items": { "type": "string", "pattern": "^fx-[a-z0-9-]+$" },
+          "description": "Opțional. Dacă există, efectul se aplică doar acestor corpuri (intersectat cu group)."
+        },
+        "effect": { "enum": ["pulse", "strobe", "sweep", "color", "blackout"] },
+        "sync": { "enum": ["beat", "half-beat", "downbeat", "free"] },
+        "intensity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "color": { "$ref": "#/$defs/hex" },
+        "params": { "type": "object" }
+      },
+      "allOf": [
+        { "if": { "properties": { "effect": { "const": "sweep" } } },
+          "then": { "properties": { "params": {
+            "type": "object", "additionalProperties": false,
+            "required": ["range", "phaseSpread", "speed"],
+            "properties": {
+              "range": { "type": "number", "minimum": 5, "maximum": 180, "description": "grade de pan, total" },
+              "phaseSpread": { "type": "number", "minimum": 0, "maximum": 1, "description": "decalaj de fază între corpuri consecutive" },
+              "speed": { "type": "number", "minimum": 0.125, "maximum": 4, "description": "cicluri pe bar (4 beats)" }
+            } } } } },
+        { "if": { "properties": { "effect": { "const": "strobe" } } },
+          "then": { "properties": { "params": {
+            "type": "object", "additionalProperties": false,
+            "required": ["rateHz"],
+            "properties": { "rateHz": { "type": "number", "minimum": 2, "maximum": 15 } } } } } },
+        { "if": { "properties": { "effect": { "const": "pulse" } } },
+          "then": { "properties": { "params": {
+            "type": "object", "additionalProperties": false,
+            "required": ["decay"],
+            "properties": { "decay": { "type": "number", "minimum": 0.05, "maximum": 1, "description": "secunde până la stingere după beat" } } } } } },
+        { "if": { "properties": { "effect": { "const": "color" } } },
+          "then": { "properties": { "params": {
+            "type": "object", "additionalProperties": false,
+            "required": ["transitionBeats"],
+            "properties": { "transitionBeats": { "type": "number", "minimum": 0, "maximum": 16 } } } } } },
+        { "if": { "properties": { "effect": { "const": "blackout" } } },
+          "then": { "properties": { "params": { "type": "object", "maxProperties": 0 } } } }
+      ]
+    }
+  }
+}

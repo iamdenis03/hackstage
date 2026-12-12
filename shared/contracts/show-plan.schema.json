@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hackstage.local/schemas/show-plan.schema.json",
+  "title": "ShowPlan — output-ul LLM-ului (vocabular închis)",
+  "description": "LLM-ul NU scrie timpi. Alege, pe fiecare secțiune, efecte din enum-uri. backend/app/show_plan.py îl expandează în ShowCues.cues.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "sections"],
+  "properties": {
+    "title": { "type": "string", "maxLength": 60 },
+    "sections": {
+      "type": "array", "minItems": 1, "maxItems": 24,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["sectionId", "palette", "cues"],
+        "properties": {
+          "sectionId": { "type": "string", "pattern": "^sec-[0-9]+$" },
+          "palette": {
+            "type": "object", "additionalProperties": false,
+            "required": ["primary", "secondary", "accent"],
+            "properties": {
+              "primary": { "$ref": "#/$defs/hex" },
+              "secondary": { "$ref": "#/$defs/hex" },
+              "accent": { "$ref": "#/$defs/hex" }
+            }
+          },
+          "cues": {
+            "type": "array", "minItems": 1, "maxItems": 4,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["group", "effect", "sync", "intensity", "colorRef"],
+              "properties": {
+                "group": { "enum": ["all", "front", "back", "floor", "sides", "screens"] },
+                "effect": { "enum": ["pulse", "strobe", "sweep", "color", "blackout"] },
+                "sync": { "enum": ["beat", "half-beat", "downbeat", "free"] },
+                "intensity": { "type": "number", "minimum": 0, "maximum": 1 },
+                "colorRef": { "enum": ["primary", "secondary", "accent", "white"] },
+                "params": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": { "hex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" } }
+}

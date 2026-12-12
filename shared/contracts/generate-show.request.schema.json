@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hackstage.local/schemas/generate-show.request.schema.json",
+  "title": "POST /api/generate-show — request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["trackId", "sceneId", "prompt"],
+  "properties": {
+    "trackId": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+    "sceneId": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+    "prompt": { "type": "string", "minLength": 1, "maxLength": 300 },
+    "useCache": { "type": "boolean", "default": true, "description": "true = dacă există răspuns salvat pentru (trackId, prompt normalizat), îl întoarce fără LLM" }
+  }
+}
