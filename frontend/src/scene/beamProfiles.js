@@ -96,7 +96,7 @@ export const QUALITY_PRESETS = {
     gobo: true,
     resolution: 0.5,
     depthAwareUpsample: true,
-    maxPixelRatio: 1.5,
+    maxPixelRatio: 1.25,  // după look: la 1,5 MEDIUM avea cadre de 33 ms pe M4 (56 fps mediu); 1,25 = −30% pixeli
     surfaceLights: true,
     bloom: true,
     bloomScale: 0.5,

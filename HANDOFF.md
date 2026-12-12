@@ -131,7 +131,7 @@ Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n
 - [ ] Exportul presupune 30 fps pentru integrarea strobe-ului (`EXPORT_FPS` în `main.js`); de potrivit cu recorder-ul. (D6: recorder-ul folosește `captureStream(30)`, `EXPORT_FPS = 30` în `recorder.js`; dacă se schimbă unul, schimbă-l și pe celălalt.)
 
 **Look (podea, structură, ecrane, cameră)**
-- [ ] `?bench` pe Mac după look: MEDIUM tot ~60 fps? (Headless: MEDIUM ~1,75× mai scump decât înainte.) Dacă scade sub 60, următorul pas e DPR 1,25 pe MEDIUM.
+- [ ] `?bench` pe Mac după look: MEDIUM tot ~60 fps? (Teodor, M4, la DPR 1,5: 57 / 56 fps, 1% low 30, cadre de 33 ms → MEDIUM trecut pe DPR 1,25; HIGH 18 fps, LOW 60.) De rulat din nou cu DPR 1,25.
 - [ ] Privit pe Mac/proiector: structura se vede destul (nu dispare în negru), ecranele nu orbesc, podeaua nu pare udă.
 - [ ] Camera cinematică pe o melodie reală (nu mock): schimbările de cadru pe secțiuni se simt muzicale, nu aleatorii.
 - [ ] Export complet cu camera cinematică (verificat doar 1280×720 + 4 cadre în headless, nu un MP4 întreg).
