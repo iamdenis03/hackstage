@@ -10,13 +10,13 @@ from app.show_plan import DEFAULT_PALETTE
 MAX_BEAMS = 24
 FALLBACK_TEMPLATE = "stage-medium"
 
-# stageType → dimensiuni (m), beam-uri pe lightDensity, layout implicit, haze
+# stageType → dimensiuni (m), beam-uri pe lightDensity (show complex: ~+50%, max 24), layout implicit, haze
 TEMPLATES = {
-    "club-small": {"dims": (10, 6, 5), "beams": {"low": 4, "mid": 8, "high": 12},
+    "club-small": {"dims": (10, 6, 5), "beams": {"low": 6, "mid": 12, "high": 18},
                    "layout": "single-center", "haze": 0.6},
-    "stage-medium": {"dims": (20, 12, 10), "beams": {"low": 8, "mid": 12, "high": 16},
+    "stage-medium": {"dims": (20, 12, 10), "beams": {"low": 12, "mid": 18, "high": 24},
                      "layout": "center-sides", "haze": 0.45},
-    "festival-main": {"dims": (36, 18, 16), "beams": {"low": 12, "mid": 16, "high": 24},
+    "festival-main": {"dims": (36, 18, 16), "beams": {"low": 18, "mid": 24, "high": 24},
                       "layout": "center-sides", "haze": 0.4, "fan": True},
 }
 

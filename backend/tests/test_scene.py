@@ -59,6 +59,18 @@ def test_templates_valid(stage, layout, density):
     assert sum(f["type"] == "beam" for f in scene["fixtures"]) <= MAX_BEAMS
 
 
+
+@pytest.mark.parametrize("stage,expected", [
+    ("club-small", {"low": 6, "mid": 12, "high": 18}),
+    ("stage-medium", {"low": 12, "mid": 18, "high": 24}),
+    ("festival-main", {"low": 18, "mid": 24, "high": 24}),
+])
+def test_beam_counts(stage, expected):
+    """Show complex: ~50% mai multe beam-uri, plafonat la 24; Simplu/Mediu aprind doar setul de bază (player)."""
+    for density, n in expected.items():
+        scene = build_scene("x", {**GOOD, "stageType": stage, "lightDensity": density})
+        assert sum(f["type"] == "beam" for f in scene["fixtures"]) == n
+
 def test_festival_fan_points_up():
     """festival-main: beam-urile bat în sus, în evantai simetric; față spre exterior, spate încrucișat spre centru."""
     scene = build_scene("x", {**GOOD, "stageType": "festival-main", "lightDensity": "high"})

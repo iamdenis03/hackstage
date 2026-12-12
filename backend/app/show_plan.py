@@ -8,10 +8,11 @@ import io
 DEFAULT_PALETTE = {"primary": "#ff1a1a", "secondary": "#1a1a1a", "accent": "#ffffff"}
 
 # effect → {param: (min, max, implicit)} — în limitele din show-cues.schema.json ($defs/cue/allOf).
-# strobe: contractul permite 2–15 Hz; noi plafonăm la 8 (fotosensibilitate pe proiector).
+# strobe: real implicit (decizia lui Denis, 12 dec); plafonul = maximul din contract (15 Hz).
+# Redarea (cuePlayer) limitează rata la fps/2, ca fiecare flash să ocupe un cadru întreg.
 PARAM_SPEC = {
     "pulse": {"decay": (0.05, 1.0, 0.25)},
-    "strobe": {"rateHz": (2.0, 8.0, 6.0)},
+    "strobe": {"rateHz": (2.0, 15.0, 8.0)},
     "sweep": {"range": (5.0, 180.0, 60.0), "phaseSpread": (0.0, 1.0, 0.25), "speed": (0.125, 4.0, 1.0)},
     "color": {"transitionBeats": (0.0, 16.0, 4.0)},
     "blackout": {},
