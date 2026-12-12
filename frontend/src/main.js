@@ -60,22 +60,44 @@ window.__hs = { sceneApi, atmosphere, setCamera }; // doar pentru debug în cons
 
 // ---- Show: cue player-ul citește DOAR getSongTime(); o instanță pe show, fără buclă proprie ----
 let playbackMode = params.get('mode') === 'strict' ? 'strict' : 'preview';
+// Mod sigur (anti-flash, WCAG 2.2 2.3.1): pornit implicit. Se oprește doar explicit, cu confirmare.
+let safety = !(params.has('unsafeflash') && window.confirm(
+  'Atenție: ?unsafeflash dezactivează protecția anti-flash. Strobe-ul real poate declanșa crize la persoanele fotosensibile. Continui?'));
+const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const playerOptions = () => ({ mode: playbackMode, safety, reducedMotion: !!reducedMotionQuery?.matches });
+reducedMotionQuery?.addEventListener?.('change', () => player?.setOptions({ reducedMotion: reducedMotionQuery.matches }));
 let player = null;
 let currentShow = null;
 let showGeneration = 0;
+let lab = null; // laboratorul de efecte (?debug=effects)
 function loadShow(show) {
   if (!show || !Array.isArray(show.beats) || !Array.isArray(show.cues)) {
     console.error('hs:show: show invalid (lipsesc beats/cues), îl păstrez pe cel curent');
     return false;
   }
   currentShow = show;
-  player = createCuePlayer(show, sceneApi, { mode: playbackMode });
+  lab?.reset();
+  player = createCuePlayer(show, sceneApi, playerOptions());
   showGeneration += 1;
   window.__hs.player = player;
   window.__hs.showGeneration = showGeneration;
-  player.update(getSongTime()); // starea corectă imediat, fără să aștepte frame-ul următor
+  player.update(getSongTime(), { sampleDt }); // starea corectă imediat, fără să aștepte frame-ul următor
   return true;
 }
+function setPlaybackMode(m) {
+  playbackMode = m === 'strict' ? 'strict' : 'preview';
+  player?.setMode(playbackMode);
+  lab?.syncFromMain();
+}
+function setSafety(on) {
+  safety = !!on;
+  player?.setOptions({ safety });
+  lab?.syncFromMain();
+}
+// Perioada de eșantionare a strobe-ului (integrare pe cadru): media intervalelor dintre cadre în preview,
+// 1/EXPORT_FPS în export. Nu e un ceas de show: timpul vine tot din getSongTime().
+const EXPORT_FPS = 30;
+let sampleDt = 1 / 60;
 if (!beamTest) loadShow(mockShowCues);
 // Contractul cu panoul (D5): detail = ShowCues (acceptăm și { showCues }). Ascultat o singură dată.
 window.addEventListener('hs:show', (e) => {
@@ -102,6 +124,7 @@ function loadScene(cfg) {
     console.error('hs:scene: sceneConfig invalid, păstrez scena curentă');
     return false;
   }
+  lab?.reset();
   sceneApi.dispose();
   sceneApi = buildScene(cfg, scene);
   window.__hs.sceneApi = sceneApi;
@@ -261,10 +284,8 @@ window.addEventListener('keydown', async (e) => {
   else if (e.key === 'r' || e.key === 'R') { await ensureTrack(); await startPlayback(0); }
   else if (e.key === 'ArrowLeft') seekBy(e.shiftKey ? -0.1 : -2);
   else if (e.key === 'ArrowRight') seekBy(e.shiftKey ? 0.1 : 2);
-  else if (e.key === 'm' || e.key === 'M') {
-    playbackMode = playbackMode === 'strict' ? 'preview' : 'strict';
-    player?.setMode(playbackMode);
-  } else if (e.key === 'h' || e.key === 'H') hudEl.hidden = !hudEl.hidden;
+  else if (e.key === 'm' || e.key === 'M') setPlaybackMode(playbackMode === 'strict' ? 'preview' : 'strict');
+  else if (e.key === 'h' || e.key === 'H') hudEl.hidden = !hudEl.hidden;
 });
 
 const pct = (v) => `${Math.round(v * 100)}%`;
@@ -280,9 +301,9 @@ function renderHud(t) {
     const f3 = (v) => (Number.isFinite(v) ? v.toFixed(3) : '—');
     lines.push(
       `beat #${d.beatIndex} la ${f3(d.lastBeat)} s · +${Number.isFinite(d.sinceBeat) ? (d.sinceBeat * 1000).toFixed(0) : '—'} ms · faza ${Number.isFinite(d.beatPhase) ? d.beatPhase.toFixed(2) : '—'}`,
-      `mod ${d.mode} (M) · show #${showGeneration}`,
+      `mod ${d.mode} (M) · show #${showGeneration} · eșantionare ${(sampleDt * 1000).toFixed(1)} ms`,
+      `${d.safetyNote}`,
       `activ: ${d.active.join(' | ') || '—'}`,
-      `ignorat: ${d.ignored.join(' | ') || '—'}`,
       `grupuri: ${Object.entries(d.groups).map(([g, v]) => `${g} ${pct(v)}`).join(' · ')}`,
       `corpuri: ${d.fixtureIds.map((id, i) => `${id.replace('fx-', '')} ${pct(d.intensities[i])}`).join(' ')}`,
     );
@@ -293,16 +314,40 @@ function renderHud(t) {
 // Paginile de test au mișcarea lor (ceas vizual); show-ul are mișcarea în cuePlayer (pe songTime).
 const testAnimate = params.has('still') ? null : beamTest?.animate ?? null;
 
+// Laboratorul de efecte: ?debug=effects (ceas de debug propriu, același motor, fără buclă proprie).
+if (params.get('debug') === 'effects') {
+  import('./show/debugEffects.js').then(({ createEffectsLab }) => {
+    lab = createEffectsLab({
+      getSceneApi: () => sceneApi,
+      getProductionPlayer: () => player,
+      getSongTime,
+      getOptions: playerOptions,
+      setMode: setPlaybackMode,
+      setSafety,
+    });
+    window.__hs.lab = lab;
+  });
+}
+
 let fpsFrames = 0;
 let fpsLast = performance.now();
 let fps = 0;
+let prevNow = NaN;
 
 function frame(now) {
   requestAnimationFrame(frame);
   const t = now / 1000; // ceas vizual: doar curgerea haze-ului și paginile de test, NU show-ul
   const songT = getSongTime(); // singura sursă de timp pentru lumini
+  if (isExportMode()) sampleDt = 1 / EXPORT_FPS;
+  else if (Number.isFinite(prevNow)) {
+    const d = Math.min(1 / 24, Math.max(1 / 240, (now - prevNow) / 1000)); // un cadru pierdut nu umflă perioada
+    sampleDt += (d - sampleDt) * 0.05;
+  }
+  prevNow = now;
   controls.update();
-  player?.update(songT); // înainte de randare, în aceeași buclă
+  const labState = lab ? lab.update(sampleDt) : 'idle';
+  if (labState === 'expired') player?.invalidate(); // efectul de debug s-a terminat: starea show-ului, imediat
+  if (labState !== 'active') player?.update(songT, { sampleDt }); // înainte de randare, în aceeași buclă
   testAnimate?.(t, sceneApi);
   sceneApi.beams.update(t, atmosphere);
   composer.render();

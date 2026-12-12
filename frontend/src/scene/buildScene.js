@@ -11,6 +11,7 @@ const DEG = Math.PI / 180;
 const SURFACE_BASE = 60000; // candela pentru intensitate 1 (SpotLight fizic, decay 2); podeaua e foarte închisă
 const STROBE_HDR = 14;     // luminanța panoului de strobe aprins
 const DIMMER_GAMMA = 2;    // 1 = liniar, 2 = square law (curba implicită a multor console)
+const SCREEN_GAIN = 0.9;   // luminanța liniară a ecranului la 100% (sub pragul bloom-ului)
 
 function applyPanTilt(obj, pan, tilt) {
   obj.rotation.set(tilt * DEG, -pan * DEG, 0, 'YXZ');
@@ -236,7 +237,9 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS } = {}) {
     for (const e of fixtures.values()) if (e.spot) e.spot.visible = on;
   }
 
-  // Ecrane: plane cu MeshBasicMaterial, fața spre public.
+  // Ecrane: plane cu MeshBasicMaterial, fața spre public. Sunt canale de afișaj, nu corpuri mobile:
+  // setScreen moduleză doar nuanța și luminozitatea (material.color înmulțește o eventuală textură,
+  // deci conținutul se păstrează). Luminanța maximă 1 (sub pragul bloom-ului de 1,6): fără bloom pe tot ecranul.
   const screens = new Map();
   for (const item of sceneConfig.screens.items) {
     const geo = track(new THREE.PlaneGeometry(item.size[0], item.size[1]));
@@ -244,8 +247,20 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS } = {}) {
     mesh.position.fromArray(item.position);
     mesh.rotation.y = Math.PI;
     mesh.userData.role = item.role;
+    mesh.userData.baseColor = new THREE.Color(palette.secondary);
+    mesh.userData.state = { brightness: 0, color: new THREE.Color(palette.secondary) };
     root.add(mesh);
     screens.set(item.id, mesh);
+  }
+
+  function setScreen(id, { brightness, color } = {}) {
+    const mesh = screens.get(id);
+    if (!mesh) return;
+    const s = mesh.userData.state;
+    if (brightness !== undefined) s.brightness = Math.max(0, Math.min(1, brightness));
+    if (color !== undefined) s.color.set(color);
+    // Fără textură: ecranul afișează nuanța. Cu textură: aceeași valoare o tentează și o atenuează. 0 = negru.
+    mesh.material.color.copy(s.color).multiplyScalar(SCREEN_GAIN * s.brightness);
   }
 
   // Stare inițială vizibilă (până pornește cue player-ul).
@@ -259,6 +274,7 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS } = {}) {
     entry.baseColor = new THREE.Color(initial.color); // culoarea de bază (fără cue), folosită de cuePlayer
     setFixture(entry.id, initial);
   }
+  for (const id of screens.keys()) setScreen(id, { brightness: 0.08 });
 
   function dispose() {
     scene.remove(root);
@@ -272,6 +288,7 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS } = {}) {
   return {
     fixtures,
     setFixture,
+    setScreen,
     screens,
     root,
     beams,
