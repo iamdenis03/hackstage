@@ -3,9 +3,11 @@
 //   'hs:scene' {detail: sceneConfig}
 //   'hs:track' {detail: {trackId, audioUrl}}   — înainte de primul 'hs:show' pentru melodia nouă
 //   'hs:show'  {detail: showCues}
+// Secțiunea Export (D6): video (export/recorder.js) + captură PNG.
 // Ascultă 'hs:error' {detail: {source: 'track' | 'scene' | 'show', message}} (emis de main.js) și îl afișează.
 // Se montează singur la import (`import './ui/panel.js'` în main.js).
-import { setUserOffsetMs, getUserOffsetMs } from '../engine/audioEngine.js';
+import { setUserOffsetMs, getUserOffsetMs, getTrackDuration } from '../engine/audioEngine.js';
+import { exportVideo, exportPng, cancelExport, pickMimeType } from '../export/recorder.js';
 
 const API = (import.meta.env.VITE_API_BASE || 'http://localhost:8000').replace(/\/+$/, '');
 const DEFAULT_SCENE_ID = 'halo-demo'; // sceneId-ul mock-ului; backend-ul cade pe paleta implicită dacă nu are scena
@@ -13,7 +15,8 @@ const GENERATOR_LABEL = { llm: 'AI', rules: 'reguli', cache: 'cache' };
 const OFFSET_KEY = 'hs:offsetMs';
 const clampOffset = (ms) => Math.max(-150, Math.min(150, Math.round(ms)));
 
-const state = { trackId: null, sceneId: DEFAULT_SCENE_ID, busy: false };
+const DEFAULT_TRACK_ID = 'demo'; // public/demo.mp3, încărcat de main.js la primul Play
+const state = { trackId: null, sceneId: DEFAULT_SCENE_ID, busy: false, exporting: false };
 
 const CSS = `
 #hs-panel { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 300px; z-index: 20; overflow-y: auto;
@@ -92,6 +95,10 @@ function mountPanel() {
   const offsetValue = el('span', { class: 'hs-muted' });
   const badge = el('span', { class: 'hs-badge' }, '—');
   const metaLine = el('div', { class: 'hs-muted' });
+  const exportBtn = el('button', { type: 'button' }, 'Exportă video');
+  const cancelBtn = el('button', { type: 'button', hidden: '' }, 'Anulează exportul');
+  const pngBtn = el('button', { type: 'button' }, 'Captură PNG');
+  const exportStatus = el('div', { class: 'hs-status' });
 
   const panel = el('aside', { id: 'hs-panel' },
     el('h2', {}, 'Hackstage'),
@@ -107,6 +114,7 @@ function mountPanel() {
     el('section', {},
       el('div', { class: 'hs-row' }, el('label', {}, 'Generat de'), badge),
       metaLine),
+    el('section', {}, el('label', {}, 'Export'), exportBtn, cancelBtn, pngBtn, exportStatus),
   );
   document.body.append(panel);
 
@@ -129,6 +137,12 @@ function mountPanel() {
     const canGenerate = !state.busy && !!state.trackId;
     generateBtn.disabled = !canGenerate || !promptBox.value.trim();
     for (const b of cachedList.querySelectorAll('button')) b.disabled = !canGenerate;
+    photoInput.disabled = state.exporting;
+    trackInput.disabled = state.exporting || state.busy;
+    // „melodie încărcată” = urcată din panou sau demo.mp3 deja decodat de main.js (după primul Play)
+    const hasTrack = !!state.trackId || getTrackDuration() > 0;
+    exportBtn.disabled = state.exporting || state.busy || !hasTrack;
+    cancelBtn.hidden = !state.exporting;
   }
 
   // --- 1. Poza ---
@@ -251,6 +265,58 @@ function mountPanel() {
     const target = source === 'track' ? trackStatus : source === 'scene' ? photoStatus : genStatus;
     setStatus(target, message || 'eroare necunoscută (vezi consola)', true);
   });
+
+  // --- 6. Export (D6) ---
+  const fmt = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+  // Play / spațiu / R / săgețile din main.js ar opri sau muta redarea în mijlocul exportului:
+  // le blochez în faza de captură (window, capture = înaintea listener-elor din main.js).
+  const blockKeys = (e) => {
+    if (!state.exporting || e.target.closest?.('input, textarea')) return;
+    e.stopImmediatePropagation();
+    if (e.key === ' ') e.preventDefault();
+  };
+  window.addEventListener('keydown', blockKeys, true);
+  const playBtn = document.getElementById('play');
+
+  exportBtn.addEventListener('click', async () => {
+    if (state.exporting) return;
+    state.exporting = true;
+    state.busy = true;
+    if (playBtn) playBtn.disabled = true;
+    refreshButtons();
+    const mime = pickMimeType();
+    setStatus(exportStatus, `pornesc exportul (${mime ?? 'fără MediaRecorder'})…`);
+    try {
+      const r = await exportVideo({
+        trackId: state.trackId ?? DEFAULT_TRACK_ID,
+        onProgress: (sec, total) => setStatus(exportStatus, `înregistrez ${fmt(sec)} / ${fmt(total)} · nu schimba tab-ul`),
+      });
+      setStatus(exportStatus, `salvat „${r.filename}” · ${(r.bytes / 1048576).toFixed(1)} MB · ${r.recordedSec.toFixed(1)} s înregistrate / melodia ${r.trackSec.toFixed(1)} s`);
+    } catch (err) {
+      console.error('export', err);
+      setStatus(exportStatus, err.cancelled ? 'export anulat' : `export eșuat: ${err.message}`, !err.cancelled);
+    } finally {
+      state.exporting = false;
+      state.busy = false;
+      if (playBtn) playBtn.disabled = false;
+      refreshButtons();
+    }
+  });
+  cancelBtn.addEventListener('click', () => cancelExport());
+
+  pngBtn.addEventListener('click', async () => {
+    try {
+      const r = await exportPng({ trackId: state.trackId ?? DEFAULT_TRACK_ID });
+      setStatus(exportStatus, `captură salvată „${r.filename}” · ${(r.bytes / 1024).toFixed(0)} KB`);
+    } catch (err) {
+      setStatus(exportStatus, `captura PNG a eșuat: ${err.message}`, true);
+    }
+  });
+  // Butonul de export se activează și după primul Play pe demo.mp3 (main.js îl decodează atunci).
+  window.addEventListener('pointerup', refreshButtons);
+  window.addEventListener('pointermove', refreshButtons); // decodarea se termină după click; ieftin (doar proprietăți DOM)
+  window.addEventListener('keyup', refreshButtons);
+  window.addEventListener('hs:track', refreshButtons);
 
   cachedList.replaceChildren(el('span', { class: 'hs-muted' }, 'încarcă întâi o melodie'));
   refreshButtons();

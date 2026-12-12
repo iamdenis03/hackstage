@@ -39,12 +39,12 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - `frontend/src/scene/` (T2 + fascicule volumetrice) — `buildScene.js` (podea, truss, ecrane, capete cu lentilă HDR, SpotLight pe suprafețe; `setFixture`), `volumetricBeams.js` (toate fasciculele într-un draw call instanțiat: intersecție analitică rază–con + ray marching HG + haze cu zgomot + gobo + ocluzie din depth), `VolumetricPass.js` (depth prepass, target HDR la rezoluție redusă, compunere aditivă înainte de bloom), `beamProfiles.js` (profile beam/spot/wash, atmosferă, presetări low/medium/high), `beamTest.js` (`?beamtest=...`). `main.js`: tone mapping Neutral, camerele 1–4, Q = calitate, P = mod performanță, `?gui` (lil-gui din three), FPS în HUD, mișcare subtilă în repaus (`?still` o oprește). `frontend/vite.config.js` = doar `server.fs.allow: ['..']`.
 - `frontend/src/show/cuePlayer.js` (T3) — `createCuePlayer(showCues, sceneApi, {mode})`, `update(getSongTime())` în bucla din `main.js`, fără stare între frame-uri. Din T4: toate cele 5 efecte (`pulse`, `strobe`, `sweep`, `color`, `blackout`), atribute rezolvate separat (intensitate HTP, culoare cu istorie precalculată în RGB liniar, pan în straturi de sweep), ecranele = canale separate (`buildScene.setScreen`: nuanță + luminozitate, fără pan), mod sigur anti-flash implicit, `evaluate(t)` pentru validare, `src/show/debugEffects.js` = `?debug=effects`. Moduri `strict` (cardul) / `preview` (baseline 13%, exponențială, mișcare pe songTime). `main.js` ascultă o singură dată `hs:scene` (detail = sceneConfig), `hs:track` (detail = {trackId, audioUrl}: stopPlayback + loadTrack, Play așteaptă încărcarea) și `hs:show` (detail = ShowCues), cu reconstruire fără reload. `audioEngine.js` are acum și `pausePlayback`, `resumePlayback`, `seekTo`, `getPlaybackPosition`, `getClockInfo`. Ceasul live folosește `getOutputTimestamp()` (rezervă `outputLatency`): latența se scade o singură dată. `buildScene` are curba de dimmer (square law) și `baseColor` pe fiecare corp. Dev: `?hud`/H, `?mode=strict`/M, `?t=`, spațiu, R, ←/→, `,` `.` `/` pentru offset.
 - `frontend/src/ui/panel.js` (D5) — panou lateral DOM + fetch, montat din `main.js` cu `import './ui/panel.js'`: poză → `/api/scene-from-photo` → `hs:scene`; melodie → `/api/analyze-track` → `hs:track` {trackId, audioUrl = `${API}/media/{trackId}{ext}`} apoi `hs:show`; prompt (≤300) + Generează → `/api/generate-show` → `hs:show`; butoane din `/api/generate-show/cached`; slider −150..+150 ms → `setUserOffsetMs`; indicator AI/reguli/cache + latencyMs/attempts/fallbackReason. API din `VITE_API_BASE` (implicit http://localhost:8000). Fără poză, `sceneId` = `halo-demo`. `main.js` ascultă toate trei (T3).
+- `frontend/src/export/recorder.js` (D6) — `exportVideo({trackId, durationSec?, onProgress})`: `setExportMode(true)` → `captureStream(30)` + `MediaStreamAudioDestinationNode` din masterGain → `MediaRecorder` (`MIME_CANDIDATES` mp4 întâi, apoi webm) pornit înaintea melodiei → `startPlayback(0)` → `onPlaybackEnded` → `out.disconnect(dest)` → `setExportMode(false)` (și pe eroare/anulare); pistă audio + video verificate, < 50 KB = eroare, descărcare `{trackId}.mp4|webm`. `exportPng`, `cancelExport`, `pickMimeType`. Panoul are secțiunea „Export” (video cu progres + anulare, Captură PNG; în timpul exportului tastele din `main.js` și Play sunt blocate).
 
 - `scripts/check.sh` — pytest backend (venv Windows sau macOS) + `npm ci` dacă lipsește `node_modules` + `npm run build`. `.gitattributes`: `*.sh text eol=lf`.
 
 **NU există (trebuie refăcute de la zero, din specificațiile din `PLAN.md`):**
 - `backend/tests/fixtures/`, `scripts/make_test_track.py`, `scripts/make_mocks.py`. Track-ul sintetic e generat de `synth_track()` din `tests/test_analysis.py`.
-- `frontend/src/export/recorder.js` (Denis).
 - `backend/media/` se creează la pornirea serverului (nu e în `.gitignore`). `backend/cache/` se creează la prima analiză.
 
 ## Ce am aflat testând
@@ -95,6 +95,9 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - (poză) Cache-ul `backend/cache/scenes/scene-config.{id}.json` ține scena **construită**, nu doar clasificarea: după o schimbare de șablon, scenele vechi se reconstruiesc din `source.photoClassification` fără apel AI (`build_scene(sceneId, cls)` peste fiecare fișier). Am făcut-o pentru `bpstage`.
 - (poză) AI-ul NU reconstruiește geometria: recunoaște tipul scenei, ecranele, densitatea luminilor și culorile. Așa trebuie formulat și în pitch.
 - (limite) Upload-ul nu costă credite (doar librosa); creditele se duc la Generează și la poză. Protecții: melodie > 10 min → 413 (durata citită din header în ~2 s pe un mp3 de 1 h), > 16 secțiuni sau > 10 min → show din reguli fără apel, max 150 apeluri API/zi (`backend/cache/llm-budget.json`). Peste limită meta spune `llm_error`: dacă vrem `limit` în enum-ul `fallbackReason`, schimbarea e de mână în contract. Limita reală de bani se pune din Anthropic Console (spend limit pe workspace).
+- (D6) În Chromium-ul din panoul Browser, `MediaRecorder` NU emite `start` până nu vin date pe pista audio (tăcută înainte de melodie), deși `state` = `recording` imediat: prima versiune aștepta `onstart` și rămânea agățată. Acum nu-l mai așteaptă. Tot acolo `isTypeSupported` dă **mp4** (`avc1.42E01F,mp4a.40.2`).
+- (D6, test în panoul Browser, demo.mp3) Export complet din buton: `demo.mp4` 1280×720, 18,2 MB, durata fișierului 63,95 s față de 64,0 s ale melodiei; export de 8 s: 8,01 s, pistele audio și video se decodează (verificat cu un `<video>` mut doar în test). Anularea și blocarea tastei spațiu merg; după export canvas-ul revine la mărimea ferestrei. PNG la 30 s: 309 KB cu scena vizibilă (la final melodia e în outro, deci PNG aproape negru).
+- (D6) Dacă tab-ul e ascuns, `requestAnimationFrame` se oprește: video-ul îngheață, iar sunetul merge mai departe. Tab-ul trebuie să rămână în față tot exportul (exportul durează cât melodia).
 
 ## Neverificat (de bifat de om)
 Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n-a putut verifica; omul bifează `[x]` și notează rezultatul pe același rând. Nu șterge rânduri nebifate.
@@ -113,7 +116,7 @@ Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n
 **Efecte (T4)** — Teodor a confirmat pe Mac că show-ul mock și laboratorul `?debug=effects` arată corect.
 - [ ] Strobe-ul real (fără modul sigur) nu a fost randat niciodată pe ecran: decizie de echipă dacă îl folosim la pitch (recomandat: nu).
 - [x] Show generat de LLM (nu mock-ul) cu `color`, `sweep` pe front/back și strobe pe `floor`: arată bine în preview? (Denis: ok cu prompturile A/B.)
-- [ ] Exportul presupune 30 fps pentru integrarea strobe-ului (`EXPORT_FPS` în `main.js`); de potrivit cu recorder-ul.
+- [ ] Exportul presupune 30 fps pentru integrarea strobe-ului (`EXPORT_FPS` în `main.js`); de potrivit cu recorder-ul. (D6: recorder-ul folosește `captureStream(30)`, `EXPORT_FPS = 30` în `recorder.js`; dacă se schimbă unul, schimbă-l și pe celălalt.)
 
 **Backend / AI (real, nu cu clientul fals)**
 - [ ] Latența LLM pe melodia de demo (8–12 secțiuni) e sub 20 s; altfel fallback `timeout`.
@@ -131,7 +134,14 @@ Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n
 
 **Demo / export**
 - [ ] Melodia de demo aleasă (120–128 BPM, drop clar, licență liberă).
-- [ ] Export: `frontend/src/export/recorder.js` nu există încă; mp4 nativ în Chrome-ul de pe laptopul de demo neverificat; fișierul exportat **deschis și ascultat**.
+- [ ] Export (D6): fișierul exportat dintr-o melodie întreagă **deschis în VLC și ascultat** (sunet curat, fără sughițuri/tăieturi).
+- [ ] Export: sincronizarea sunet–lumini în fișier, privită pe un beat clar (în export ceasul e fără latență și fără offset; nu s-a verificat cu ochii/urechile).
+- [ ] Export: bloom-ul se vede în fișier (×0,7 față de aplicație) și look-ul e ca în aplicație.
+- [ ] Export: mp4 vs webm în Chrome-ul de pe laptopul de demo (în panoul Browser a ieșit mp4); dacă iese webm, verifică derularea în VLC.
+- [ ] Export: durata reală a fișierului vs durata melodiei pe melodia de demo (pe `demo.mp3`: 63,95 / 64,0 s în panoul Browser).
+- [ ] Export: FPS-ul real al fișierului pe laptopul de demo (dacă randarea scade sub 30 fps, video-ul sacadează; atunci P = mod performanță înainte de export).
+- [ ] Export pornit imediat după upload, înainte ca melodia nouă să fie decodată: ar trebui să dea eroare „redarea s-a oprit…”, nu să atârne (neverificat).
+- [ ] Captura PNG în Chrome: arată scena (în panoul Browser: da, la 30 s).
 - [ ] FPS pe laptopul de demo (HUD), nu în headless.
 - [ ] Offset reglat în sală, pe boxele/proiectorul de acolo.
 
