@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   loadTrack, startPlayback, pausePlayback, resumePlayback, seekTo, isPlaying, getSongTime, getTrackDuration,
-  getPlaybackPosition, onPlaybackEnded, setUserOffsetMs, getUserOffsetMs, getClockInfo,
+  getPlaybackPosition, onPlaybackEnded, setUserOffsetMs, getUserOffsetMs, getClockInfo, stopPlayback,
 } from './engine/audioEngine.js';
 import { registerRenderTarget, afterRender, isExportMode } from './engine/exportInterface.js';
 import { buildScene } from './scene/buildScene.js';
@@ -113,6 +113,29 @@ function loadScene(cfg) {
 window.addEventListener('hs:scene', (e) => loadScene(e.detail?.fixtures ? e.detail : e.detail?.sceneConfig));
 window.__hs.loadScene = loadScene;
 
+// hs:track (detail = {trackId, audioUrl}): oprește redarea și încarcă melodia nouă în același AudioContext.
+// Vine înaintea primului hs:show al melodiei. Play-ul așteaptă încărcarea, ca să nu pornească melodia veche.
+let trackUrl = TRACK_URL;
+let trackLoading = null;
+window.addEventListener('hs:track', async (e) => {
+  const url = e.detail?.audioUrl;
+  if (!url) {
+    console.error('hs:track: lipsește audioUrl');
+    return;
+  }
+  stopPlayback();
+  trackUrl = url;
+  const job = loadTrack(url);
+  trackLoading = job;
+  try {
+    await job;
+  } catch (err) {
+    console.error(`hs:track: nu pot încărca ${url}`, err);
+  } finally {
+    if (trackLoading === job) trackLoading = null;
+  }
+});
+
 function applyAtmosphere() {
   renderer.toneMappingExposure = atmosphere.exposure;
   bloomPass.strength = atmosphere.bloomStrength;
@@ -195,7 +218,8 @@ const playBtn = document.getElementById('play');
 const debugEl = document.getElementById('debug');
 
 async function ensureTrack() {
-  if (!getTrackDuration()) await loadTrack(TRACK_URL);
+  if (trackLoading) await trackLoading; // hs:track în curs
+  if (!getTrackDuration()) await loadTrack(trackUrl);
 }
 async function togglePlay() {
   try {
