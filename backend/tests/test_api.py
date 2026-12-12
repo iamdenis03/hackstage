@@ -22,12 +22,22 @@ def test_health():
     assert client.get("/api/health").json()["status"] == "ok"
 
 
-def test_scene_from_photo():
-    r = client.post("/api/scene-from-photo", files={"file": ("x.jpg", b"fake", "image/jpeg")})
+def test_scene_from_photo(tmp_path, monkeypatch):
+    # D3: endpoint real; poză validă, fără cheie → template, fără să atingă cache-ul real.
+    import io
+    from PIL import Image
+    from app import main
+    monkeypatch.setattr(main, "CACHE", tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32)).save(buf, "PNG")
+    r = client.post("/api/scene-from-photo", files={"file": ("x.png", buf.getvalue(), "image/png")})
     assert r.status_code == 200 and contracts.errors("scene-config", r.json()["sceneConfig"]) == []
 
 
-def test_generate_show_ok():
+def test_generate_show_ok(analyzed_cache, monkeypatch):
+    # D4: endpoint real; track sintetic analizat în cache-ul tmp, fără cheie → show din reguli.
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     r = client.post("/api/generate-show", json={"trackId": "test-124", "sceneId": "halo-demo", "prompt": "techno"})
     assert r.status_code == 200 and contracts.errors("generate-show.response", r.json()) == []
 

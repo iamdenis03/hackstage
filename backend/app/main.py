@@ -1,6 +1,7 @@
-"""FastAPI. D2: /api/analyze-track real; scene-from-photo și generate-show încă pe mock-uri."""
+"""FastAPI. D2: /api/analyze-track real. D3: /api/scene-from-photo real. D4: /api/generate-show real + cache."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -13,9 +14,10 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
-from app import audio_analysis, contracts
-from app.show_plan import cue_sheet_csv, expand, rules_plan
+from app import audio_analysis, contracts, llm
+from app.show_plan import DEFAULT_PALETTE, cue_sheet_csv, expand, rules_plan
 
 ROOT = Path(__file__).resolve().parents[2]
 # HS_MOCKS_DIR doar pentru teste înainte ca mock-urile să ajungă în shared/mocks.
@@ -83,9 +85,26 @@ def analyze_track(file: UploadFile = File(...), bpm_hint: float | None = Form(No
 
 
 @app.post("/api/scene-from-photo")
-async def scene_from_photo(file: UploadFile | None = File(None)) -> dict:
-    # D3: scene_from_photo. Forma răspunsului rămâne {sceneConfig, meta}.
-    return {"sceneConfig": mock("scene-config"), "meta": {"generator": "rules", "attempts": 0, "latencyMs": 0}}
+def scene_from_photo(file: UploadFile = File(...)) -> dict:
+    # def (nu async): apelul LLM e blocant, FastAPI îl rulează în threadpool.
+    t0 = time.perf_counter()
+    scene_id = track_slug(file.filename)
+    cached = CACHE / "scenes" / f"scene-config.{scene_id}.json"
+    if cached.exists():
+        return {"sceneConfig": json.loads(cached.read_text(encoding="utf-8")),
+                "meta": {"generator": "cache", "attempts": 0, "latencyMs": int((time.perf_counter() - t0) * 1000)}}
+    try:
+        scene, meta = llm.scene_from_photo(scene_id, file.file.read(), file.content_type)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    errs = contracts.errors("scene-config", scene)
+    if errs:  # nu ar trebui să se întâmple: template-urile sunt testate
+        raise HTTPException(500, f"sceneConfig invalid: {errs}")
+    log.info("scene %s: %s, %s", scene_id, scene["stageType"], meta)
+    if meta["generator"] == "llm":  # fallback-ul nu se salvează: altfel ar umbri clasificarea reală
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        cached.write_text(json.dumps(scene, indent=1), encoding="utf-8")
+    return {"sceneConfig": scene, "meta": meta}
 
 
 @app.post("/api/generate-show")
@@ -97,8 +116,59 @@ async def generate_show(request: Request):
     errs = contracts.errors("generate-show.request", body)
     if errs:
         return JSONResponse(status_code=422, content={"errors": errs})
-    # D4: generate_show + cache.
-    return mock("generate-show.response")
+    # Apelul LLM e blocant: îl rulăm în threadpool ca să nu blocăm event loop-ul.
+    return await run_in_threadpool(_generate_show, body)
+
+
+def show_cache_path(track_id: str, prompt: str) -> Path:
+    key = hashlib.sha1((track_id + prompt.strip().lower()).encode("utf-8")).hexdigest()
+    return CACHE / track_id / f"generate-show.response.{key}.json"
+
+
+def scene_palette(scene_id: str) -> dict:
+    path = CACHE / "scenes" / f"scene-config.{scene_id}.json"
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))["palette"]
+    return DEFAULT_PALETTE  # scenă necunoscută: fără eroare
+
+
+def _generate_show(body: dict) -> dict:
+    t0 = time.perf_counter()
+    track_id, prompt = body["trackId"], body["prompt"]
+    analysis_path = CACHE / track_id / "analysis.json"
+    if not analysis_path.exists():
+        raise HTTPException(404, f"track necunoscut {track_id!r}: rulează întâi /api/analyze-track")
+    cached = show_cache_path(track_id, prompt)
+    if body.get("useCache", True) and cached.exists():
+        resp = json.loads(cached.read_text(encoding="utf-8"))
+        resp["showCues"]["generator"]["kind"] = "cache"
+        resp["meta"] = {**resp["meta"], "generator": "cache", "attempts": 0,
+                        "latencyMs": int((time.perf_counter() - t0) * 1000)}
+        return resp
+    analysis = json.loads(analysis_path.read_text(encoding="utf-8"))
+    plan, show, meta = llm.generate_show(analysis, prompt, scene_palette(body["sceneId"]))
+    resp = {"showCues": show, "plan": plan, "meta": meta}
+    log.info("generate-show %s %r: %s", track_id, prompt, meta)
+    if meta["generator"] == "llm":  # fallback-ul nu se salvează (ca la D3)
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        cached.write_text(json.dumps(resp, ensure_ascii=False), encoding="utf-8")
+    return resp
+
+
+@app.get("/api/generate-show/cached")
+def generate_show_cached(trackId: str) -> dict:
+    """Prompturile din cache pentru trackId (butoanele de demo). Promptul original e în
+    showCues.generator.prompt din fiecare fișier de cache."""
+    if not re.fullmatch(r"[a-z0-9-]{1,64}", trackId):
+        raise HTTPException(422, "trackId invalid")
+    files = sorted((CACHE / trackId).glob("generate-show.response.*.json"), key=lambda p: p.stat().st_mtime)
+    prompts = []
+    for f in files:
+        try:
+            prompts.append(json.loads(f.read_text(encoding="utf-8"))["showCues"]["generator"]["prompt"])
+        except (ValueError, KeyError):
+            log.warning("cache generate-show ilizibil: %s", f)
+    return {"trackId": trackId, "prompts": prompts}
 
 
 @app.get("/api/tracks/{track_id}/cuesheet.csv")
