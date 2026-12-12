@@ -35,7 +35,9 @@ def test_scene_from_photo(tmp_path, monkeypatch):
     assert r.status_code == 200 and contracts.errors("scene-config", r.json()["sceneConfig"]) == []
 
 
-def test_generate_show_ok():
+def test_generate_show_ok(analyzed_cache, monkeypatch):
+    # D4: endpoint real; track sintetic analizat în cache-ul tmp, fără cheie → show din reguli.
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     r = client.post("/api/generate-show", json={"trackId": "test-124", "sceneId": "halo-demo", "prompt": "techno"})
     assert r.status_code == 200 and contracts.errors("generate-show.response", r.json()) == []
 
