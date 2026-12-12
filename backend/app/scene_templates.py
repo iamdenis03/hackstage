@@ -17,8 +17,15 @@ TEMPLATES = {
     "stage-medium": {"dims": (20, 12, 10), "beams": {"low": 8, "mid": 12, "high": 16},
                      "layout": "center-sides", "haze": 0.45},
     "festival-main": {"dims": (36, 18, 16), "beams": {"low": 12, "mid": 16, "high": 24},
-                      "layout": "center-sides", "haze": 0.4},
+                      "layout": "center-sides", "haze": 0.4, "fan": True},
 }
+
+# Festival (în aer liber): beam-urile bat spre cer, în evantai, nu spre public.
+# Față: pe marginea scenei, deschise spre exterior (evantaiul mare). Spate: sus pe structură, încrucișate spre
+# centru (X-urile de deasupra scenei). Valori reglate vizual pe o poză de festival (camera 1, din public).
+# Convenția (buildScene.js): pan 0 = spre public, pan +90 = spre +X; tilt 0 = orizontal, pozitiv = în sus.
+# "pan" = pan-ul corpului de la marginea din dreapta (+X); scade liniar spre 0 la centru și schimbă semnul în stânga.
+FAN = {"back": {"tilt": 55, "pan": -60, "y": 1.0}, "front": {"tilt": 50, "pan": 50, "y": 1.5}}
 
 
 def _r(x: float) -> float:
@@ -48,16 +55,32 @@ def _row(n: int, w: float) -> list[float]:
     return [_r(-span / 2 + i * span / (n - 1)) for i in range(n)]
 
 
-def _fixtures(n_beams: int, w: float, d: float, h: float) -> list[dict]:
+def _fan_pan(x: float, w: float, max_pan: float) -> float:
+    """Pan proporțional cu poziția pe rând: margini = ±max_pan, centru = 0."""
+    return _r(max_pan * x / (w * 0.4)) if w else 0.0
+
+
+def _fixtures(n_beams: int, w: float, d: float, h: float, fan: bool = False) -> list[dict]:
     n_beams = min(n_beams, MAX_BEAMS)
     n_front = n_beams // 2
     fx = []
     for i, x in enumerate(_row(n_front, w)):
-        fx.append({"id": f"fx-front-{i}", "type": "beam", "group": "front",
-                   "position": [x, 0.5, 0.5], "pan": 0, "tilt": 30})
+        if fan:
+            f = FAN["front"]
+            fx.append({"id": f"fx-front-{i}", "type": "beam", "group": "front",
+                       "position": [x, f["y"], 1.0], "pan": _fan_pan(x, w, f["pan"]), "tilt": f["tilt"]})
+        else:
+            fx.append({"id": f"fx-front-{i}", "type": "beam", "group": "front",
+                       "position": [x, 0.5, 0.5], "pan": 0, "tilt": 30})
     for i, x in enumerate(_row(n_beams - n_front, w)):
-        fx.append({"id": f"fx-back-{i}", "type": "beam", "group": "back",
-                   "position": [x, _r(h - 2), _r(d - 2)], "pan": 0, "tilt": -20})
+        if fan:
+            f = FAN["back"]
+            fx.append({"id": f"fx-back-{i}", "type": "beam", "group": "back",
+                       "position": [x, _r(h - f["y"]), _r(d - 2)], "pan": _fan_pan(x, w, f["pan"]),
+                       "tilt": f["tilt"]})
+        else:
+            fx.append({"id": f"fx-back-{i}", "type": "beam", "group": "back",
+                       "position": [x, _r(h - 2), _r(d - 2)], "pan": 0, "tilt": -20})
     for i, sx in enumerate((-1, 1)):
         fx.append({"id": f"fx-side-{i}", "type": "wash", "group": "sides",
                    "position": [_r(sx * (w / 2 - 1)), _r(h / 2), _r(d / 2)], "pan": -90 * sx, "tilt": -10})
@@ -84,7 +107,7 @@ def build_scene(scene_id: str, classification: dict | None = None) -> dict:
         "dimensions": {"width": w, "depth": d, "height": h},
         "screens": {"layout": layout, "items": _screens(layout, w, d, h)},
         "palette": palette,
-        "fixtures": _fixtures(t["beams"][density], w, d, h),
+        "fixtures": _fixtures(t["beams"][density], w, d, h, fan=t.get("fan", False)),
         "haze": {"density": t["haze"]},
         "source": source,
     }
