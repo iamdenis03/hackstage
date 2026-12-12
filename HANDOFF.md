@@ -33,11 +33,12 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - `backend/app/show_plan.py` — `rules_plan(analysis, palette)`, `expand(analysis, plan, generator, palette)` (clamp pe parametri/intensitate, secțiuni lipsă → reguli, inventate → ignorate), `cue_sheet_csv(show)`, `PARAM_SPEC`, `DEFAULT_PALETTE`.
 - `backend/tests/test_api.py` (11) + `test_analysis.py` (9, track sintetic 124 BPM generat în test) — 20 trec.
 - `backend/requirements.txt` — D1 + `librosa`, `soundfile` (instalat: librosa 1.0.1, libsndfile 1.2.2 → citește mp3 fără ffmpeg). Venv: `backend/.venv` (Python 3.12, ignorat de git).
+- `frontend/` (T1) — Vite 8 + three 0.187. `index.html` (canvas `#stage`, Play, div debug), `src/main.js` (renderer cu `preserveDrawingBuffer`, OrbitControls, composer Render→Bloom→Output, `registerRenderTarget`, bucla `composer.render(); afterRender()`), `src/engine/audioEngine.js` (singurul AudioContext, `loadTrack`, `startPlayback`, `stopPlayback`, `onPlaybackEnded`, `getSongTime`, `setUserOffsetMs`), `src/engine/exportInterface.js` (`getCanvas`, `getAudioContext`, `getAudioOutputNode`, `setExportMode`, `registerRenderTarget`, `afterRender`, `capturePngAfterRender`, `isExportMode`). `public/demo.mp3` = placeholder sintetic 124 BPM / 64 s, primul beat la 0 s (grila mock-ului).
 
 **NU există (trebuie refăcute de la zero, din specificațiile din `PLAN.md`):**
 - `backend/app/llm.py` (D3/D4), `backend/app/scene_templates.py` (D3).
 - `backend/tests/fixtures/` și `scripts/` (`check.sh`, `make_test_track.py`, `make_mocks.py`). Track-ul sintetic e generat de `synth_track()` din `tests/test_analysis.py`.
-- Tot `frontend/`: inclusiv `src/engine/audioEngine.js`, `exportInterface.js` și `src/export/recorder.js`, la care trimit `CLAUDE.md` și `PLAN.md`.
+- `frontend/src/export/recorder.js` (Denis), `frontend/src/scene/`, `frontend/src/show/`.
 - `backend/media/` se creează la pornirea serverului (nu e în `.gitignore`). `backend/cache/` se creează la prima analiză.
 
 ## Ce am aflat testând
@@ -53,6 +54,9 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - (D2) pip a instalat **librosa 1.0.1**; semnăturile folosite (`load`, `onset.onset_strength`, `beat.beat_track`, `frames_to_time`, `time_to_frames`, `feature.rms`, `times_like`, `get_duration`) sunt verificate cu `inspect.signature`. `beat_track` poate întoarce tempo ca array → `np.atleast_1d(tempo)[0]`.
 - (D2) Pe track-ul sintetic: 124 BPM → librosa dă 123.05; 64 s analizat în ~2–3 s (wav și mp3). Un build cu energie mică (~35% din drop, după normalizare) cade sub pragul de 30% și se lipește de intro → secțiuni intro/drop/outro fără build. Dacă pe melodia de demo build-ul dispare, ăsta e motivul (corectezi de mână în `analysis.json`).
 - (D2) Hook-ul blochează și `cat ../<folderul contractului>/...` din `backend/`; citește cu tool-ul Read.
+- (T1) `audioEngine.js`/`exportInterface.js` nu existau, deși cardul T1 spune „există deja”: au fost scrise după PLAN.md §4. `registerRenderTarget` primește opțional și `camera` (pentru aspect în modul export).
+- (T1) Chromium headless: după Play timpul crește ~1 s/s, `setExportMode(true)` → canvas 1280×720, PNG ~50 KB, fără erori în consolă. Sincronizarea reală NU e verificată (headless n-are boxe).
+- (T1) `demo.mp3` codat cu LAME are ~25 ms encoder delay (ffprobe `start_time=0.025`); dacă browserul nu-l taie, beat-ul vine cu ~25 ms mai târziu → se compensează din slider-ul de offset.
 
 ## Ce urmează pentru mine (Denis), cu ore reale
 | Ora | Card | Rezumat |
