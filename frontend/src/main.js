@@ -78,6 +78,24 @@ controls.addEventListener('start', () => setCinematic(false)); // utilizatorul t
 // Scenă dedicată (`?venue=portal`): rig-ul ei (104 corpuri) intră în același motor, ca scenă „bare”
 // (fără podea/structură generată; arhitectura o aduce src/venue). Fasciculele aprinse rămân max 24.
 const venueName = params.get('venue');
+// Secvența de referință de 8 s (`?venue=portal&mode=wireframe`): schelet + wireframe, cadru 16:9 (src/reference).
+const refMode = venueName === 'portal' && params.get('mode') === 'wireframe';
+function viewSize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (!refMode) return { w, h };
+  const s = Math.min(w / 16, h / 9); // 16:9 încadrat în fereastră, ca exportul 1920×1080
+  return { w: Math.round(16 * s), h: Math.round(9 * s) };
+}
+function fitRefCanvas() {
+  if (!refMode) return;
+  const { w, h } = viewSize();
+  Object.assign(renderer.domElement.style, {
+    width: `${w}px`, height: `${h}px`, left: `${(window.innerWidth - w) / 2}px`, top: `${(window.innerHeight - h) / 2}px`,
+  });
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
 const venueLights = params.get('lights') ?? (params.has('bench') ? 'show' : 'off'); // benchmark-ul pe venue rulează show-ul
 const startConfig = venueName === 'portal' ? portalSceneConfig(sceneConfig.palette) : sceneConfig;
 const atmosphere = { ...ATMOSPHERE, hazeDensity: startConfig.haze.density };
@@ -252,8 +270,10 @@ function applyQuality(name) {
   if (!isExportMode()) {
     renderer.setPixelRatio(pr);
     composer.setPixelRatio(pr);
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
-    composer.setSize(window.innerWidth, window.innerHeight);
+    const { w, h } = viewSize();
+    renderer.setSize(w, h, false);
+    composer.setSize(w, h);
+    fitRefCanvas();
   } else {
     bloomPass.setSize(bloomBaseSize.x, bloomBaseSize.y);
   }
@@ -266,17 +286,45 @@ window.__hs.applyQuality = applyQuality;
 // Scenă dedicată (`?venue=portal`, `&view=ref|front|elevated|threeq|side|rear|portal|wings|truss`): vezi src/venue/.
 const venue = venueName ? setupVenue(venueName, { scene, renderer, camera, controls, lights: venueLights }) : null;
 if (venue) { venue.setView(params.get('view') ?? 'ref'); window.__hs.venue = venue; }
+let ref = null;
+if (refMode && venue) {
+  // fără controalele show-ului și fără panoul D5 (nemodificat, doar ascuns aici): secvența are panoul ei
+  const hide = document.createElement('style');
+  hide.textContent = '#hud, #hs-panel { display: none !important; } body { background: #000; }';
+  document.head.append(hide);
+  import('./reference/referenceMode.js').then(({ createReferenceMode }) => {
+    ref = createReferenceMode({
+      scene, camera, controls, renderer, venue,
+      renderFrame() { floorReflection.render(renderer, scene, camera); composer.render(); },
+      // Exportul: canvasul la w×h, pixelRatio 1; întoarce funcția care reface dimensiunile ecranului.
+      setRenderSize(w, h) {
+        const pr = renderer.getPixelRatio();
+        renderer.setPixelRatio(1); composer.setPixelRatio(1);
+        renderer.setSize(w, h, false); composer.setSize(w, h);
+        camera.aspect = w / h; camera.updateProjectionMatrix();
+        return () => {
+          const v = viewSize();
+          renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
+          renderer.setSize(v.w, v.h, false); composer.setSize(v.w, v.h);
+          fitRefCanvas();
+        };
+      },
+    });
+    window.__hs.ref = ref;
+  });
+}
 applyAtmosphere();
 applyQuality(qualityName);
 
 window.addEventListener('resize', () => {
   if (isExportMode()) return; // exportul ține 1280×720 fix
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  if (ref?.exporting) return; // exportul de referință ține 1920×1080 fix
+  const { w, h } = viewSize();
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
+  fitRefCanvas();
 });
 
 window.addEventListener('keydown', (e) => {
@@ -480,6 +528,7 @@ function venueBeamPreference(t) {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (ref?.exporting) return; // exportul de referință randează el, cadru cu cadru
   const t = now / 1000; // ceas vizual: doar curgerea haze-ului și paginile de test, NU show-ul
   const songT = bench?.songTime() ?? getSongTime(); // singura sursă de timp pentru lumini (benchmark: ceasul lui)
   if (isExportMode()) sampleDt = 1 / EXPORT_FPS;
@@ -488,7 +537,9 @@ function frame(now) {
     sampleDt += (d - sampleDt) * 0.05;
   }
   prevNow = now;
-  if (cinematicActive()) controls.target.copy(cine.update(songT, camera)); // același timp ca luminile
+  if (ref) ref.update(now); // secvența de referință: poza + camera din timpul ei local
+  if (ref?.controlsCamera) { /* camera e a secvenței */ }
+  else if (cinematicActive()) controls.target.copy(cine.update(songT, camera)); // același timp ca luminile
   else controls.update();
   const benchState = bench ? bench.update(sampleDt) : 'idle';
   const labState = lab ? lab.update(sampleDt) : 'idle';

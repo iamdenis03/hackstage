@@ -124,6 +124,9 @@ export function setupVenue(name, ctx) {
 
   return {
     stage,
+    hardware: hardware.group, // pentru modul de referință (wireframe)
+    studio: ground,
+    studioFloor: floor,
     views: Object.keys(VIEWS),
     setView,
     applyOverrides,

@@ -44,6 +44,11 @@ export async function loadTrack(url) {
   return { durationSec: buffer.duration };
 }
 
+// Bufferul decodat (pentru exportul cadru-cu-cadru al secvenței de referință: felia de 8 s a sunetului).
+export function getTrackBuffer() {
+  return buffer;
+}
+
 export function getTrackDuration() {
   return buffer ? buffer.duration : 0;
 }
