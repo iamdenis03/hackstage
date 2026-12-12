@@ -4,14 +4,19 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { loadTrack, startPlayback, getSongTime, getTrackDuration } from './engine/audioEngine.js';
+import {
+  loadTrack, startPlayback, pausePlayback, resumePlayback, seekTo, isPlaying, getSongTime, getTrackDuration,
+  getPlaybackPosition, onPlaybackEnded, setUserOffsetMs, getUserOffsetMs, getClockInfo, stopPlayback,
+} from './engine/audioEngine.js';
 import { registerRenderTarget, afterRender, isExportMode } from './engine/exportInterface.js';
 import { buildScene } from './scene/buildScene.js';
 import { VolumetricPass } from './scene/VolumetricPass.js';
 import { ATMOSPHERE, BEAM_PROFILES, QUALITY_PRESETS } from './scene/beamProfiles.js';
 import { BEAM_TESTS } from './scene/beamTest.js';
+import { createCuePlayer } from './show/cuePlayer.js';
 import './ui/panel.js'; // D5: panoul de upload/prompt; emite hs:scene, hs:track, hs:show pe window
 import mockSceneConfig from '../../shared/mocks/scene-config.example.json';
+import mockShowCues from '../../shared/mocks/show-cues.example.json';
 
 const TRACK_URL = '/demo.mp3';
 const params = new URLSearchParams(location.search);
@@ -49,9 +54,35 @@ function setCamera(key) {
 setCamera(params.get('cam') ?? 1);
 
 const atmosphere = { ...ATMOSPHERE, hazeDensity: sceneConfig.haze.density };
-const sceneApi = buildScene(sceneConfig, scene, { maxBeams: beamTest?.maxBeams });
+let sceneApi = buildScene(sceneConfig, scene, { maxBeams: beamTest?.maxBeams });
 beamTest?.apply(sceneApi);
 window.__hs = { sceneApi, atmosphere, setCamera }; // doar pentru debug în consolă
+
+// ---- Show: cue player-ul citește DOAR getSongTime(); o instanță pe show, fără buclă proprie ----
+let playbackMode = params.get('mode') === 'strict' ? 'strict' : 'preview';
+let player = null;
+let currentShow = null;
+let showGeneration = 0;
+function loadShow(show) {
+  if (!show || !Array.isArray(show.beats) || !Array.isArray(show.cues)) {
+    console.error('hs:show: show invalid (lipsesc beats/cues), îl păstrez pe cel curent');
+    return false;
+  }
+  currentShow = show;
+  player = createCuePlayer(show, sceneApi, { mode: playbackMode });
+  showGeneration += 1;
+  window.__hs.player = player;
+  window.__hs.showGeneration = showGeneration;
+  player.update(getSongTime()); // starea corectă imediat, fără să aștepte frame-ul următor
+  return true;
+}
+if (!beamTest) loadShow(mockShowCues);
+// Contractul cu panoul (D5): detail = ShowCues (acceptăm și { showCues }). Ascultat o singură dată.
+window.addEventListener('hs:show', (e) => {
+  const d = e.detail;
+  loadShow(d && Array.isArray(d.cues) ? d : d?.showCues);
+});
+window.__hs.loadShow = loadShow;
 
 const composer = new EffectComposer(renderer);
 composer.setPixelRatio(renderer.getPixelRatio());
@@ -64,6 +95,47 @@ composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
 registerRenderTarget({ renderer, composer, bloomPass, camera });
+
+// hs:scene (detail = sceneConfig): reconstruiește scena și repornește player-ul pe show-ul curent.
+function loadScene(cfg) {
+  if (!cfg || !Array.isArray(cfg.fixtures) || !cfg.screens || !cfg.dimensions) {
+    console.error('hs:scene: sceneConfig invalid, păstrez scena curentă');
+    return false;
+  }
+  sceneApi.dispose();
+  sceneApi = buildScene(cfg, scene);
+  window.__hs.sceneApi = sceneApi;
+  atmosphere.hazeDensity = cfg.haze?.density ?? atmosphere.hazeDensity;
+  volumetricPass.setBeams(sceneApi.beams);
+  applyQuality(qualityName);
+  if (currentShow) loadShow(currentShow);
+  return true;
+}
+window.addEventListener('hs:scene', (e) => loadScene(e.detail?.fixtures ? e.detail : e.detail?.sceneConfig));
+window.__hs.loadScene = loadScene;
+
+// hs:track (detail = {trackId, audioUrl}): oprește redarea și încarcă melodia nouă în același AudioContext.
+// Vine înaintea primului hs:show al melodiei. Play-ul așteaptă încărcarea, ca să nu pornească melodia veche.
+let trackUrl = TRACK_URL;
+let trackLoading = null;
+window.addEventListener('hs:track', async (e) => {
+  const url = e.detail?.audioUrl;
+  if (!url) {
+    console.error('hs:track: lipsește audioUrl');
+    return;
+  }
+  stopPlayback();
+  trackUrl = url;
+  const job = loadTrack(url);
+  trackLoading = job;
+  try {
+    await job;
+  } catch (err) {
+    console.error(`hs:track: nu pot încărca ${url}`, err);
+  } finally {
+    if (trackLoading === job) trackLoading = null;
+  }
+});
 
 function applyAtmosphere() {
   renderer.toneMappingExposure = atmosphere.exposure;
@@ -122,6 +194,7 @@ if (params.has('gui')) {
     fa.add(atmosphere, 'noiseScale', 0.02, 1, 0.01);
     fa.add(atmosphere, 'noiseSpeed', 0, 2, 0.01);
     fa.add(atmosphere, 'surfaceIntensity', 0, 4, 0.01).onChange((v) => sceneApi.refreshProfiles({ surface: v }));
+    fa.add({ dimmerCurve: 2 }, 'dimmerCurve', 1, 3, 0.05).onChange((v) => sceneApi.refreshProfiles({ dimmer: v }));
     const fp = gui.addFolder('Post');
     fp.add(atmosphere, 'exposure', 0.2, 3, 0.01).onChange(applyAtmosphere);
     fp.add(atmosphere, 'bloomStrength', 0, 2, 0.01).onChange(applyAtmosphere);
@@ -145,33 +218,80 @@ if (params.has('gui')) {
 const playBtn = document.getElementById('play');
 const debugEl = document.getElementById('debug');
 
-playBtn.addEventListener('click', async () => {
-  playBtn.disabled = true;
+async function ensureTrack() {
+  if (trackLoading) await trackLoading; // hs:track în curs
+  if (!getTrackDuration()) await loadTrack(trackUrl);
+}
+async function togglePlay() {
   try {
-    if (!getTrackDuration()) await loadTrack(TRACK_URL);
-    await startPlayback(0);
+    await ensureTrack();
+    if (isPlaying()) pausePlayback();
+    else await resumePlayback(); // de la poziția curentă; de la 0 dacă melodia s-a terminat
   } catch (err) {
     console.error(err);
     playBtn.textContent = 'Eroare (vezi consola)';
-  } finally {
-    playBtn.disabled = false;
   }
+}
+async function seekBy(sec) {
+  await seekTo(getPlaybackPosition() + sec);
+}
+playBtn.addEventListener('click', togglePlay);
+onPlaybackEnded(() => { /* starea finală vine din getSongTime() = durata → nicio stare veche */ });
+if (params.has('t')) seekTo(Number(params.get('t')) || 0); // dev: poziție inițială, în pauză
+
+// HUD de dezvoltare (?hud sau tasta H)
+const hudEl = document.createElement('pre');
+hudEl.id = 'hud-dev';
+hudEl.hidden = !params.has('hud');
+Object.assign(hudEl.style, {
+  position: 'fixed', left: '12px', bottom: '12px', margin: 0, padding: '8px 10px', zIndex: 10,
+  font: '12px/1.35 ui-monospace, monospace', color: '#cfd3dc', background: 'rgba(0,0,0,0.6)', borderRadius: '4px',
+  maxWidth: '64ch', whiteSpace: 'pre-wrap', pointerEvents: 'none',
+});
+document.body.appendChild(hudEl);
+
+// Taste de dezvoltare (temporare): , . offset ±10 ms · / offset 0 · spațiu play/pauză · R restart
+// ← → seek ±2 s (Shift: ±0,1 s) · M strict/preview · H HUD
+window.addEventListener('keydown', async (e) => {
+  if (e.target.closest?.('input, textarea, .lil-gui')) return;
+  if (e.key === ',') setUserOffsetMs(getUserOffsetMs() - 10);
+  else if (e.key === '.') setUserOffsetMs(getUserOffsetMs() + 10);
+  else if (e.key === '/') setUserOffsetMs(0);
+  else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+  else if (e.key === 'r' || e.key === 'R') { await ensureTrack(); await startPlayback(0); }
+  else if (e.key === 'ArrowLeft') seekBy(e.shiftKey ? -0.1 : -2);
+  else if (e.key === 'ArrowRight') seekBy(e.shiftKey ? 0.1 : 2);
+  else if (e.key === 'm' || e.key === 'M') {
+    playbackMode = playbackMode === 'strict' ? 'preview' : 'strict';
+    player?.setMode(playbackMode);
+  } else if (e.key === 'h' || e.key === 'H') hudEl.hidden = !hudEl.hidden;
 });
 
-// Mișcare subtilă în repaus (până există cue player): ?still o oprește.
-const idleAnimate = params.has('still')
-  ? null
-  : beamTest
-    ? beamTest.animate ?? null
-    : (t, api) => {
-        for (const f of api.fixtures.values()) {
-          if (f.type === 'strobe') continue;
-          api.setFixture(f.id, {
-            pan: f.basePan + 6 * Math.sin(0.35 * t + f.index * 0.55),
-            tilt: f.baseTilt + 3 * Math.sin(0.27 * t + f.index * 0.8),
-          });
-        }
-      };
+const pct = (v) => `${Math.round(v * 100)}%`;
+function renderHud(t) {
+  const c = getClockInfo();
+  const sign = (v) => (v >= 0 ? '+' : '') + v.toFixed(0);
+  const lines = [
+    `t ${t.toFixed(3)} s · poz ${getPlaybackPosition().toFixed(3)} s · ${c.playing ? 'cântă' : 'pauză'}`,
+    `ceas ${c.method} · latență ${c.latencyMs.toFixed(1)} ms · offset ${sign(c.offsetMs)} ms  (, . /)`,
+  ];
+  if (player) {
+    const d = player.debug(t);
+    const f3 = (v) => (Number.isFinite(v) ? v.toFixed(3) : '—');
+    lines.push(
+      `beat #${d.beatIndex} la ${f3(d.lastBeat)} s · +${Number.isFinite(d.sinceBeat) ? (d.sinceBeat * 1000).toFixed(0) : '—'} ms · faza ${Number.isFinite(d.beatPhase) ? d.beatPhase.toFixed(2) : '—'}`,
+      `mod ${d.mode} (M) · show #${showGeneration}`,
+      `activ: ${d.active.join(' | ') || '—'}`,
+      `ignorat: ${d.ignored.join(' | ') || '—'}`,
+      `grupuri: ${Object.entries(d.groups).map(([g, v]) => `${g} ${pct(v)}`).join(' · ')}`,
+      `corpuri: ${d.fixtureIds.map((id, i) => `${id.replace('fx-', '')} ${pct(d.intensities[i])}`).join(' ')}`,
+    );
+  }
+  hudEl.textContent = lines.join('\n');
+}
+
+// Paginile de test au mișcarea lor (ceas vizual); show-ul are mișcarea în cuePlayer (pe songTime).
+const testAnimate = params.has('still') ? null : beamTest?.animate ?? null;
 
 let fpsFrames = 0;
 let fpsLast = performance.now();
@@ -179,9 +299,11 @@ let fps = 0;
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const t = now / 1000; // ceas vizual (haze, mișcare în repaus), NU ceasul show-ului
+  const t = now / 1000; // ceas vizual: doar curgerea haze-ului și paginile de test, NU show-ul
+  const songT = getSongTime(); // singura sursă de timp pentru lumini
   controls.update();
-  idleAnimate?.(t, sceneApi);
+  player?.update(songT); // înainte de randare, în aceeași buclă
+  testAnimate?.(t, sceneApi);
   sceneApi.beams.update(t, atmosphere);
   composer.render();
   afterRender();
@@ -192,6 +314,8 @@ function frame(now) {
     fpsFrames = 0;
     fpsLast = now;
   }
-  debugEl.textContent = `t = ${getSongTime().toFixed(3)} s · ${fps.toFixed(0)} fps · ${qualityName} · ${sceneApi.beams.count} fascicule`;
+  debugEl.textContent = `t = ${songT.toFixed(3)} s · ${fps.toFixed(0)} fps · ${qualityName} · ${sceneApi.beams.count} fascicule`;
+  playBtn.textContent = isPlaying() ? 'Pauză' : 'Play';
+  if (!hudEl.hidden) renderHud(songT);
 }
 requestAnimationFrame(frame);

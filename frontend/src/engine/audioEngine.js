@@ -1,6 +1,10 @@
 // Singurul AudioContext al aplicației + ceasul show-ului.
-// Ceas live:   ctx.currentTime − startedAt − outputLatency + offset
+// Ceas live:   poziția AUDIBILĂ a melodiei + offset
+//              audibil = ctx.currentTime − startedAt − latența ieșirii, latența fiind luată din
+//              getOutputTimestamp() (unde există), altfel din outputLatency/baseLatency. O SINGURĂ scădere.
 // Ceas export: ctx.currentTime − startedAt  (sunetul înregistrat nu trece prin boxe)
+// Convenția offset-ului: pozitiv = show-ul vizual vine MAI DEVREME față de sunet.
+// Pe pauză timpul îngheață exact unde era (fără salt), pe seek sare imediat la noua poziție.
 
 let ctx = null;
 let masterGain = null;
@@ -8,7 +12,9 @@ let buffer = null;
 let source = null;
 let startedAt = 0; // ctx.currentTime la care melodia ar fi fost la 0 s
 let playing = false;
-let pausedSongTime = 0;
+let pausedPos = 0;       // poziția în melodie (s) când nu cântă
+let lastLatency = 0;     // latența de ieșire estimată (s), netezită
+let clockMethod = 'none';
 let userOffsetSec = 0;
 let exportClock = false;
 const endedCallbacks = new Set();
@@ -34,7 +40,7 @@ export async function loadTrack(url) {
   const data = await res.arrayBuffer();
   stopPlayback();
   buffer = await c.decodeAudioData(data);
-  pausedSongTime = 0;
+  pausedPos = 0;
   return { durationSec: buffer.duration };
 }
 
@@ -54,7 +60,7 @@ export async function startPlayback(fromSec = 0) {
     if (source !== src) return; // oprit manual sau înlocuit
     playing = false;
     source = null;
-    pausedSongTime = buffer.duration;
+    pausedPos = buffer.duration;
     endedCallbacks.forEach((cb) => cb());
   };
   const when = c.currentTime;
@@ -64,14 +70,29 @@ export async function startPlayback(fromSec = 0) {
   playing = true;
 }
 
+// Oprește și păstrează poziția (= pauză). Exportul o folosește la final.
 export function stopPlayback() {
   if (!source) return;
-  pausedSongTime = rawSongTime();
+  pausedPos = rawSongTime();
   const src = source;
   source = null; // înainte de stop(), ca onended să nu trimită „ended”
   playing = false;
   try { src.stop(); } catch { /* deja oprit */ }
   src.disconnect();
+}
+
+export const pausePlayback = stopPlayback;
+
+export function resumePlayback() {
+  return startPlayback(pausedPos >= getTrackDuration() ? 0 : pausedPos);
+}
+
+// Seek: cântând → repornește de la poziție; în pauză → doar mută poziția (merge și fără track).
+export async function seekTo(sec) {
+  const dur = getTrackDuration();
+  const pos = Math.max(0, dur ? Math.min(sec, dur) : sec);
+  if (playing) await startPlayback(pos);
+  else pausedPos = pos;
 }
 
 export function onPlaybackEnded(cb) {
@@ -87,15 +108,41 @@ function rawSongTime() {
   return ctx.currentTime - startedAt;
 }
 
-function outputLatency() {
-  // outputLatency nu există în toate browserele (Safari) → baseLatency → 0
-  return ctx.outputLatency || ctx.baseLatency || 0;
+// Latența dintre ctx.currentTime și ce iese acum din boxe.
+// getOutputTimestamp(): contextTime = momentul din context prezentat de dispozitiv la performanceTime;
+// îl extrapolăm la performance.now(). Rezervă: outputLatency (lipsește în Safari) → baseLatency → 0.
+function measureLatency() {
+  let lat = null;
+  if (typeof ctx.getOutputTimestamp === 'function') {
+    const ts = ctx.getOutputTimestamp();
+    if (ts.contextTime > 0 && ts.performanceTime > 0) {
+      const audibleCtxTime = ts.contextTime + (performance.now() - ts.performanceTime) / 1000;
+      const l = ctx.currentTime - audibleCtxTime;
+      if (l >= 0 && l < 0.5) { lat = l; clockMethod = 'outputTimestamp'; }
+    }
+  }
+  if (lat === null) {
+    lat = ctx.outputLatency || ctx.baseLatency || 0;
+    clockMethod = ctx.outputLatency ? 'outputLatency' : (ctx.baseLatency ? 'baseLatency' : 'none');
+  }
+  // netezire: valoarea brută sare cu câte un bloc audio; latența reală e practic constantă
+  lastLatency = lastLatency === 0 ? lat : lastLatency + (lat - lastLatency) * 0.05;
+  return lastLatency;
 }
 
 export function getSongTime() {
-  if (!playing || !ctx) return pausedSongTime;
-  if (exportClock) return rawSongTime();
-  return rawSongTime() - outputLatency() + userOffsetSec;
+  if (exportClock) return playing ? rawSongTime() : pausedPos;
+  if (!playing || !ctx) return pausedPos - lastLatency + userOffsetSec; // îngheață fără salt
+  return rawSongTime() - measureLatency() + userOffsetSec;
+}
+
+// Poziția redării (fără latență și offset), pentru UI de seek.
+export function getPlaybackPosition() {
+  return playing ? rawSongTime() : pausedPos;
+}
+
+export function getClockInfo() {
+  return { method: clockMethod, latencyMs: lastLatency * 1000, offsetMs: userOffsetSec * 1000, playing };
 }
 
 export function setUserOffsetMs(ms) {
