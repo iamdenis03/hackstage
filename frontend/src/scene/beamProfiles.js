@@ -67,35 +67,71 @@ export const ATMOSPHERE = {
 };
 
 // Presetări de calitate: schimbă complexitatea reală a randării.
+// Presetările de calitate: SINGURA sursă de adevăr pentru complexitatea randării (main.js le aplică).
+// Schimbă doar randarea; show-ul (cue-uri, timp, culori, mișcare) e identic în toate.
 export const QUALITY_PRESETS = {
-  low: {
-    steps: 6,            // pași de ray marching per fascicul per pixel
-    noise: false,        // fără zgomot 3D (densitate uniformă)
-    resolution: 0.35,    // rezoluția pasului volumetric față de canvas
-    maxPixelRatio: 1,
-    surfaceLights: false,
-    bloom: false,
-    depthAwareUpsample: true,
+  high: {
+    label: 'HIGH',
+    steps: 28,           // pași de ray marching per fascicul per pixel
+    noise: true,         // zgomot 3D în haze
+    noiseStride: 1,      // zgomotul evaluat la fiecare pas
+    gobo: true,          // striații unghiulare (wash/spot)
+    resolution: 1.0,     // rezoluția pasului volumetric față de canvas
+    depthAwareUpsample: true, // contează doar când rezoluția efectivă e < 1 (ecrane Retina, vezi mai jos)
+    maxPixelRatio: 2,    // geometria și lentilele rămân clare pe Retina
+    effectsMaxPixelRatio: 1, // fasciculele volumetrice (moi oricum) la cel mult 1 pixel / pixel CSS: pe DPR 2 = ¼ din cost; bloom-ul rămâne complet
+    surfaceLights: true, // true = toate spoturile, 'budget' = doar fasciculele randate, false = niciunul
+    bloom: true,
+    bloomScale: 1,       // rezoluția bloom-ului față de canvas (UnrealBloomPass lucrează oricum la ½ din ea)
+    beamBudget: null,    // null = toate fasciculele volumetrice
+    msaa: 4,             // eșantioane MSAA pe target-ul scenei (zăbrelele truss-ului nu sclipesc)
+    screenLights: true,  // lumina ecranelor pe scenă (RectAreaLight)
+    reflection: { mode: 'full', resolution: 0.5, blur: 1 }, // podea: toată scena se reflectă (B), ½ rezoluție
   },
   medium: {
+    label: 'MEDIUM',
     steps: 14,
     noise: true,
+    noiseStride: 2,      // zgomotul variază lent: la fiecare al doilea pas (−~15% cost, diferență invizibilă)
+    gobo: true,
     resolution: 0.5,
-    maxPixelRatio: 1.5,
-    surfaceLights: true,
-    bloom: true,
     depthAwareUpsample: true,
-  },
-  high: {
-    steps: 28,
-    noise: true,
-    resolution: 1.0,
-    maxPixelRatio: 2,
+    maxPixelRatio: 1.25,  // după look: la 1,5 MEDIUM avea cadre de 33 ms pe M4 (56 fps mediu); 1,25 = −30% pixeli
     surfaceLights: true,
     bloom: true,
-    depthAwareUpsample: false, // rezoluție completă, nu e nevoie
+    bloomScale: 0.5,
+    beamBudget: null,
+    msaa: 2,             // DPR 1,5 + 2 eșantioane: zăbrelele nu sclipesc, la jumătate din cost
+    screenLights: 'merged', // o singură RectAreaLight pentru toate ecranele (HIGH: câte una pe ecran)
+    reflection: { mode: 'emissive', resolution: 0.35, blur: 1 }, // doar sursele și ecranele (A)
+  },
+  low: {
+    label: 'LOW',
+    steps: 8,
+    noise: false,        // densitate uniformă
+    noiseStride: 1,
+    gobo: false,
+    resolution: 0.35,
+    depthAwareUpsample: true,
+    maxPixelRatio: 1,
+    surfaceLights: false, // spoturile costă ~25% din cadru aici; podeaua rămâne luminată doar de lentile și bloom
+    bloom: true,
+    bloomScale: 0.35,    // bloom ieftin: păstrează strălucirea lentilelor
+    beamBudget: 12,      // maxim 12 fascicule volumetrice randate (selecție simetrică, fixă)
+    msaa: 0,
+    screenLights: false,
+    reflection: { mode: 'emissive', resolution: 0.2, blur: 1.3 },
   },
 };
+export const QUALITY_ORDER = ['high', 'medium', 'low'];
+
+// Precedența din URL (deterministă): ?quality=high|medium|low  >  ?perf=2 (low)  >  ?perf / ?perf=1 (medium)  >  medium.
+export function qualityFromParams(params) {
+  const q = params.get('quality');
+  if (q && QUALITY_PRESETS[q]) return q;
+  if (params.has('perf')) return params.get('perf') === '2' ? 'low' : 'medium';
+  return 'medium';
+}
 
 export function profileFor(type) {
   return BEAM_PROFILES[type] ?? BEAM_PROFILES.spot;
