@@ -71,6 +71,14 @@ def analyze_track(file: UploadFile = File(...), bpm_hint: float | None = Form(No
     audio_path = MEDIA / f"{track_id}{ext}"
     with audio_path.open("wb") as out:
         shutil.copyfileobj(file.file, out)
+    try:  # durata din header, fără decodare; dacă nu o poate citi, decide analyze() mai jos
+        duration = float(audio_analysis.librosa.get_duration(path=str(audio_path)))
+    except Exception:
+        duration = 0.0
+    if duration > llm.MAX_TRACK_SEC:
+        audio_path.unlink(missing_ok=True)
+        raise HTTPException(413, f"melodia are {duration / 60:.0f} min; maxim {llm.MAX_TRACK_SEC / 60:.0f} min "
+                                 "(HS_MAX_TRACK_SEC)")
     t0 = time.perf_counter()
     try:
         analysis = audio_analysis.analyze(str(audio_path), track_id, bpm_hint)
