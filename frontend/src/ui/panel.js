@@ -61,6 +61,9 @@ const CSS = `
 #hs-panel .hs-head button { padding: 2px 8px; font-size: 12px; }
 #hs-panel button.hs-rules { border-style: dashed; }
 #hs-panel[hidden] { display: none; }
+#hs-panel .hs-levels { display: flex; gap: 4px; }
+#hs-panel .hs-levels button { flex: 1; text-align: center; }
+#hs-panel .hs-levels button.on { background: #5b3df5; border-color: #5b3df5; color: #fff; }
 `;
 
 function el(tag, attrs = {}, ...children) {
@@ -120,6 +123,19 @@ function mountPanel() {
   const csvBtn = el('button', { type: 'button' }, 'Cue sheet CSV');
   const exportStatus = el('div', { class: 'hs-status' });
   const hideBtn = el('button', { type: 'button', title: 'Ascunde panoul (tasta U)' }, 'Ascunde · U');
+  // Complexitatea luminilor: show-ul complet e Intens; nivelurile mai mici doar opresc straturi. Instantaneu, fără
+  // regenerare; rămâne activ și în timpul exportului (se aplică imediat). main.js ascultă hs:complexity.
+  const LEVEL_LABELS = [['simplu', 'Simplu'], ['mediu', 'Mediu'], ['intens', 'Intens']];
+  const urlLevel = new URLSearchParams(location.search).get('complexity');
+  let level = LEVEL_LABELS.some(([v]) => v === urlLevel) ? urlLevel : 'intens';
+  const levelBtns = LEVEL_LABELS.map(([value, label]) => el('button', { type: 'button', 'data-level': value }, label));
+  const markLevel = () => levelBtns.forEach((b) => b.classList.toggle('on', b.dataset.level === level));
+  levelBtns.forEach((b) => b.addEventListener('click', () => {
+    level = b.dataset.level;
+    markLevel();
+    emit('hs:complexity', { level });
+  }));
+  markLevel();
 
   const panel = el('aside', { id: 'hs-panel' },
     el('div', { class: 'hs-head' }, el('h2', {}, 'Hackstage'), hideBtn),
@@ -135,6 +151,7 @@ function mountPanel() {
     el('section', {},
       el('div', { class: 'hs-row' }, el('label', {}, 'Generat de'), badge),
       metaLine),
+    el('section', {}, el('label', {}, 'Complexitate lumini'), el('div', { class: 'hs-levels' }, ...levelBtns)),
     el('section', {}, el('label', {}, 'Export'), exportBtn, cancelBtn, pngBtn, csvBtn, exportStatus),
   );
   document.body.append(panel);

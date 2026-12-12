@@ -18,6 +18,7 @@ import { createCinematicCamera } from './scene/cinematicCamera.js';
 import { ATMOSPHERE, BEAM_PROFILES, QUALITY_PRESETS, QUALITY_ORDER, qualityFromParams } from './scene/beamProfiles.js';
 import { BEAM_TESTS } from './scene/beamTest.js';
 import { createCuePlayer } from './show/cuePlayer.js';
+import { LEVELS } from './show/layers.js';
 import './ui/panel.js'; // D5: panoul de upload/prompt; emite hs:scene, hs:track, hs:show pe window
 import mockSceneConfig from '../../shared/mocks/scene-config.example.json';
 import mockShowCues from '../../shared/mocks/show-cues.example.json';
@@ -84,11 +85,13 @@ window.__hs = { sceneApi, atmosphere, setCamera, cinematic: { setManual: (m) => 
 
 // ---- Show: cue player-ul citește DOAR getSongTime(); o instanță pe show, fără buclă proprie ----
 let playbackMode = params.get('mode') === 'strict' ? 'strict' : 'preview';
-// Mod sigur (anti-flash, WCAG 2.2 2.3.1): pornit implicit. Se oprește doar explicit, cu confirmare.
-let safety = !(params.has('unsafeflash') && window.confirm(
-  'Atenție: ?unsafeflash dezactivează protecția anti-flash. Strobe-ul real poate declanșa crize la persoanele fotosensibile. Continui?'));
+// Strobe real implicit (decizia lui Denis, 12 dec). Modul sigur (anti-flash, WCAG 2.2 2.3.1) doar cu ?safe=1 sau
+// __hs.setSafety(true); el forțează nivelul de complexitate Simplu.
+let safety = params.get('safe') === '1';
+// Complexitatea luminilor: show-ul complet e Intens; panoul trimite hs:complexity {level}. ?complexity= la pornire.
+let complexity = LEVELS.includes(params.get('complexity')) ? params.get('complexity') : 'intens';
 const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-const playerOptions = () => ({ mode: playbackMode, safety, reducedMotion: !!reducedMotionQuery?.matches });
+const playerOptions = () => ({ mode: playbackMode, safety, complexity, reducedMotion: !!reducedMotionQuery?.matches });
 reducedMotionQuery?.addEventListener?.('change', () => player?.setOptions({ reducedMotion: reducedMotionQuery.matches }));
 // Contractul cu panoul (D5): hs:error {source: 'track' | 'scene' | 'show', message}, afișat în panou.
 function reportError(source, message) {
@@ -125,6 +128,13 @@ function setSafety(on) {
   player?.setOptions({ safety });
   lab?.syncFromMain();
 }
+function setComplexity(level) {
+  if (!LEVELS.includes(level)) return;
+  complexity = level;
+  player?.setOptions({ complexity }); // instantaneu; se păstrează și pentru show-urile următoare (playerOptions)
+}
+window.addEventListener('hs:complexity', (e) => setComplexity(e.detail?.level));
+Object.assign(window.__hs, { setComplexity, setSafety }); // consolă: __hs.setSafety(true) = mod sigur
 // Perioada de eșantionare a strobe-ului (integrare pe cadru): media intervalelor dintre cadre în preview,
 // 1/EXPORT_FPS în export. Nu e un ceas de show: timpul vine tot din getSongTime().
 const EXPORT_FPS = 30;
@@ -394,7 +404,7 @@ function renderHud(t) {
     const f3 = (v) => (Number.isFinite(v) ? v.toFixed(3) : '—');
     lines.push(
       `beat #${d.beatIndex} la ${f3(d.lastBeat)} s · +${Number.isFinite(d.sinceBeat) ? (d.sinceBeat * 1000).toFixed(0) : '—'} ms · faza ${Number.isFinite(d.beatPhase) ? d.beatPhase.toFixed(2) : '—'}`,
-      `mod ${d.mode} (M) · show #${showGeneration} · eșantionare ${(sampleDt * 1000).toFixed(1)} ms`,
+      `mod ${d.mode} (M) · complexitate ${d.complexity} · show #${showGeneration} · eșantionare ${(sampleDt * 1000).toFixed(1)} ms`,
       `${d.safetyNote}`,
       `activ: ${d.active.join(' | ') || '—'}`,
       `grupuri: ${Object.entries(d.groups).map(([g, v]) => `${g} ${pct(v)}`).join(' · ')}`,
