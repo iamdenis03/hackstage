@@ -97,11 +97,11 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n-a putut verifica; omul bifează `[x]` și notează rezultatul pe același rând. Nu șterge rânduri nebifate.
 
 **Fluxul complet (D5 + T3), în Chrome pe localhost:5173, backend pornit cu cheia**
-- [ ] Upload poză reală → scena 3D se schimbă fără reload (D5 a verificat doar că pleacă `hs:scene`).
-- [ ] Upload melodie → Play cântă melodia nouă, nu `demo.mp3`, și luminile pulsează pe beat.
-- [ ] Prompt A, apoi B → show-uri vizibil diferite. T4 redă toate cele 5 efecte (în modul sigur strobe-ul e un accent lin, nu flash).
+- [x] Upload poză reală → scena 3D se schimbă fără reload. (Denis, Chrome pe Windows: merge, dar scena rezultată nu seamănă prea bine cu poza; acceptat deocamdată.)
+- [x] Upload melodie → Play cântă melodia nouă, nu `demo.mp3`, și luminile pulsează pe beat. (Denis, Daft Punk „One More Time”.)
+- [x] Prompt A, apoi B → show-uri vizibil diferite. (Denis, pe Daft Punk, cu variația pe fraze: ok.)
 - [ ] Al doilea click pe același prompt → indicator „cache” instant.
-- [ ] Slider-ul de offset se vede imediat (pornești de la −80 ms, valoarea lui Teodor).
+- [x] Slider-ul de offset se vede imediat. (Denis, laptop Windows: **+15 ms**; Teodor pe MacBook: −80 ms. Diferența vine din dispozitivul audio, deci în sală se reglează din nou.)
 - [ ] Wi-Fi oprit → prompturile din cache și poza din cache merg în continuare.
 - [ ] Eroare de audio afișată în panou: `main.js` emite acum `hs:error`; verificat doar în headless, cu un `audioUrl` greșit.
 - [ ] Offset-ul reglat rămâne după reload (testat în panoul Browser, nu în Chrome-ul de demo).
@@ -109,7 +109,7 @@ Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n
 
 **Efecte (T4)** — Teodor a confirmat pe Mac că show-ul mock și laboratorul `?debug=effects` arată corect.
 - [ ] Strobe-ul real (fără modul sigur) nu a fost randat niciodată pe ecran: decizie de echipă dacă îl folosim la pitch (recomandat: nu).
-- [ ] Show generat de LLM (nu mock-ul) cu `color`, `sweep` pe front/back și strobe pe `floor`: arată bine în preview?
+- [x] Show generat de LLM (nu mock-ul) cu `color`, `sweep` pe front/back și strobe pe `floor`: arată bine în preview? (Denis: ok cu prompturile A/B.)
 - [ ] Exportul presupune 30 fps pentru integrarea strobe-ului (`EXPORT_FPS` în `main.js`); de potrivit cu recorder-ul.
 
 **Backend / AI (real, nu cu clientul fals)**
@@ -120,7 +120,8 @@ Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n
 - [ ] Promptul nou după feedback-ul T4 (strobe doar pe `floor`, ≤ 8 Hz, sweep pe front/back): verificat doar în teste și pe textul promptului, nu pe un răspuns real al LLM-ului.
 - [x] `./scripts/check.sh` pe Mac-ul lui Teodor: trece (72 de teste, build OK). Prima dată cere `backend/.venv` cu Python 3.12: `cd backend && python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
 - [ ] Spend limit setat în Anthropic Console (singura limită reală de bani).
-- [ ] Variația pe fraze, cu ochii: schimbarea la fiecare ~15 s se simte „designed”, nu ca un sughiț; riser + blackout înainte de drop dau impact. (Verificat doar numeric cu `evaluate`, nu privit.)
+- [x] Variația pe fraze, cu ochii: schimbarea la fiecare ~15 s se simte „designed”, nu ca un sughiț; riser + blackout înainte de drop dau impact. (Denis, pe Daft Punk: ok.)
+- [ ] Poza → scenă: clasificarea pe 3 template-uri nu seamănă prea bine cu poza (Denis, poza „bpstage” → festival-main). De reverificat pe poza HALO; dacă tot nu seamănă, de discutat ce prindem din poză (paleta? numărul de ecrane?) înainte de pitch.
 - [ ] Show cu AI după variație: LLM-ul respectă regulile 7–8 noi din `PLAN_SYSTEM` (secondary doar pe wash-uri, nu încearcă să varieze singur). Neverificat pe un răspuns real.
 - [ ] Cache-ul vechi de prompturi (generat înainte de variație) NU are variația: șterge `backend/cache/{trackId}/generate-show.response.*.json` și regenerează A/B.
 
