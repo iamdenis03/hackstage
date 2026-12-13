@@ -8,10 +8,19 @@
 // Se montează singur la import (`import './ui/panel.js'` în main.js).
 // Demo fără dialog de fișiere: ?track=<trackId>&scene=<sceneId> încarcă melodia și scena din cache-ul backend-ului.
 // Tasta U ascunde / arată panoul (pentru peretele LED).
-import { setUserOffsetMs, getUserOffsetMs, getTrackDuration } from '../engine/audioEngine.js';
+import { setUserOffsetMs, getUserOffsetMs, getTrackDuration, getPlaybackPosition } from '../engine/audioEngine.js';
 import { exportVideo, exportPng, cancelExport, pickMimeType, downloadBlob } from '../export/recorder.js';
 import { usittAscii } from '../export/cuesheet.js';
 import { createPromoSection } from '../promo/promoPanel.js';
+import { el as h, icon, popover, isTyping, fmtTime } from './dom.js';
+import { logoMark } from './logo.js';
+import { typewriterPlaceholder } from './typewriter.js';
+import '@fontsource/montserrat/500.css';
+import '@fontsource/montserrat/600.css';
+import '@fontsource/montserrat/800.css';
+import '@fontsource/montserrat/900.css';
+import './theme.css';
+import './ui.css';
 
 const API = (import.meta.env.VITE_API_BASE || 'http://localhost:8000').replace(/\/+$/, '');
 const DEFAULT_SCENE_ID = 'halo-demo'; // sceneId-ul mock-ului; backend-ul cade pe paleta implicită dacă nu are scena
@@ -23,6 +32,17 @@ const FALLBACK_TEXT = {
 // Backend-ul se oprește singur după ~25 s (HS_LLM_TOTAL_S) cu show din reguli; marja acoperă rețeaua.
 const GEN_TIMEOUT_MS = 35000;
 const OFFSET_KEY = 'hs:offsetMs';
+const CAMERA_KEY = 'ns:cameraPreset';
+// Presetările de cameră (id → main.js: unghi fix pe portal / pe scena clasică, sau camera cinematică).
+const CAMERA_PRESETS = [
+  { id: 'free', label: 'Liberă', sub: 'o miști cu mouse-ul' },
+  { id: 'cinematic', label: 'Cinematică', sub: 'taie pe secțiuni și drop-uri' },
+  { id: 'audience', label: 'Din public' },
+  { id: 'three-quarter', label: 'Trei sferturi' },
+  { id: 'close', label: 'Aproape de portal' },
+  { id: 'side', label: 'Lateral' },
+  { id: 'top', label: 'De sus' },
+];
 const clampOffset = (ms) => Math.max(-150, Math.min(150, Math.round(ms)));
 
 const DEFAULT_TRACK_ID = 'demo'; // public/demo.mp3, încărcat de main.js la primul Play
@@ -114,15 +134,24 @@ function mountPanel() {
   const photoStatus = el('div', { class: 'hs-status' });
   const trackInput = el('input', { type: 'file', accept: '.mp3,.wav,.ogg,.flac,audio/*' });
   const trackStatus = el('div', { class: 'hs-status' });
-  const promptBox = el('textarea', { maxlength: '300', placeholder: 'ex. techno întunecat, roșu și negru, impact maxim pe drop' });
-  const promptCount = el('span', { class: 'hs-muted' }, '0/300');
-  const generateBtn = el('button', { type: 'button' }, 'Generează');
-  const genStatus = el('div', { class: 'hs-status' });
-  const cachedList = el('div', { class: 'hs-cached' });
+  // --- Dock de prompt (jos): bară lungă, idei care se scriu singure, buton de trimis, prompturi salvate ---
+  const promptBox = h('input', { type: 'text', maxlength: '300', 'aria-label': 'Promptul show-ului', autocomplete: 'off', spellcheck: 'false' });
+  const promptCount = h('span', { class: 'ns-count', hidden: true }, '0/300');
+  const generateBtn = h('button', { type: 'submit', class: 'ns-send', title: 'Generează show-ul (Enter)', 'aria-label': 'Generează show-ul' }, icon('send'));
+  const genStatus = h('div', { class: 'ns-status', role: 'status', 'aria-live': 'polite' });
+  const cachedList = h('div', { class: 'ns-menu ns-glass ns-saved-menu', role: 'menu' });
+  const savedBtn = h('button', { type: 'button', class: 'ns-icon-btn ns-saved-btn', title: 'Prompturi salvate (merg și offline)', 'aria-label': 'Prompturi salvate' }, icon('bookmark'));
+  const attachBtn = h('button', { type: 'button', class: 'ns-icon-btn', title: 'Atașează melodie, inspirații, fundal', 'aria-label': 'Atașează' }, icon('plus'));
+  const attachMenu = h('div', { class: 'ns-menu ns-glass ns-attach-menu', role: 'menu' });
+  const chips = h('div', { class: 'ns-chips' });
+  const bar = h('form', { class: 'ns-bar ns-glass', autocomplete: 'off' }, attachBtn, chips, promptBox, promptCount, savedBtn, generateBtn);
+  const badge = h('span', { class: 'ns-gen', title: 'Cine a scris show-ul care rulează' }, 'demo');
+  const metaLine = h('span', { class: 'ns-gen-meta' });
+  const dock = h('div', { class: 'ns-dock ns-ui' },
+    h('div', { class: 'ns-dock-meta' }, badge, metaLine, genStatus),
+    attachMenu, cachedList, bar);
   const offsetSlider = el('input', { type: 'range', min: '-150', max: '150', step: '5' });
   const offsetValue = el('span', { class: 'hs-muted' });
-  const badge = el('span', { class: 'hs-badge' }, '—');
-  const metaLine = el('div', { class: 'hs-muted' });
   const exportBtn = el('button', { type: 'button' }, 'Exportă video');
   const cancelBtn = el('button', { type: 'button', hidden: '' }, 'Anulează exportul');
   const pngBtn = el('button', { type: 'button' }, 'Captură PNG');
@@ -148,31 +177,39 @@ function mountPanel() {
     el('section', {}, el('label', {}, '1. Poza scenei'), photoInput, photoStatus),
     el('section', {}, el('label', {}, '2. Melodia'), trackInput, trackStatus),
     el('section', {},
-      el('div', { class: 'hs-row' }, el('label', {}, '3. Prompt'), promptCount),
-      promptBox, generateBtn, genStatus),
-    el('section', {}, el('label', {}, 'Prompturi salvate'), cachedList),
-    el('section', {},
       el('div', { class: 'hs-row' }, el('label', {}, 'Offset sincronizare'), offsetValue),
       offsetSlider),
-    el('section', {},
-      el('div', { class: 'hs-row' }, el('label', {}, 'Generat de'), badge),
-      metaLine),
     el('section', {}, el('label', {}, 'Complexitate lumini'), el('div', { class: 'hs-levels' }, ...levelBtns)),
     el('section', {}, el('label', {}, 'Export'), exportBtn, cancelBtn, pngBtn, ascBtn, exportStatus),
   );
-  document.body.append(panel);
+  panel.classList.add('ns-ui');
+  document.body.append(panel, buildBrand(), buildTransport(), dock);
+
+  // Bara de prompt: Enter / butonul de trimis = Generează; ideile se scriu singure cât bara e liberă.
+  typewriterPlaceholder(promptBox);
+  bar.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!generateBtn.disabled) generate(promptBox.value.trim());
+  });
+  const savedMenu = popover(savedBtn, cachedList);
+  const attach = popover(attachBtn, attachMenu);
+  attachMenu.append(
+    h('div', { class: 'ns-menu-title ns-label' }, 'Atașează'),
+    h('button', { type: 'button', role: 'menuitem', onclick: () => { attach.close(); trackInput.click(); } }, icon('music'), 'Melodie', h('span', { class: 'ns-menu-sub' }, 'mp3 · wav · ogg · flac')),
+  );
 
   function setStatus(node, text, isError = false) {
     node.textContent = text;
     node.classList.toggle('err', isError);
+    node.classList.toggle('is-err', isError);
   }
 
   // kind = meta.generator (cum a fost servit); show = showCues (showCues.generator.kind = cine l-a scris).
   // Un show AI din cache apare ca „AI · din cache”, cu latența generării originale, nu ca „cache 20 ms”.
   function showGenerator(kind, meta = {}, show = null) {
     const fromCacheAi = kind === 'cache' && show?.generator?.kind === 'llm';
-    badge.textContent = fromCacheAi ? 'AI · din cache' : (GENERATOR_LABEL[kind] ?? kind ?? '—');
-    badge.className = `hs-badge ${fromCacheAi ? 'llm' : (kind ?? '')}`;
+    badge.textContent = fromCacheAi ? 'AI · din cache' : (GENERATOR_LABEL[kind] ?? kind ?? 'demo');
+    badge.className = `ns-gen ${fromCacheAi ? 'llm' : (kind ?? '')}`;
     const parts = [];
     if (fromCacheAi) {
       const orig = state.cachedInfo.get(show.generator.prompt);
@@ -191,6 +228,8 @@ function mountPanel() {
   function refreshButtons() {
     const canGenerate = !state.busy && !!state.trackId;
     generateBtn.disabled = !canGenerate || state.generating || !promptBox.value.trim();
+    bar.classList.toggle('is-busy', state.generating);
+    generateBtn.title = !state.trackId ? 'Încarcă întâi o melodie (+)' : state.generating ? 'AI-ul generează…' : 'Generează show-ul (Enter)';
     // Prompturile salvate și „fără AI” rămân active și cât timp o generare live e în curs: o înlocuiesc.
     for (const b of cachedList.querySelectorAll('button')) b.disabled = !canGenerate;
     photoInput.disabled = state.exporting;
@@ -310,9 +349,9 @@ function mountPanel() {
 
   promptBox.addEventListener('input', () => {
     promptCount.textContent = `${promptBox.value.length}/300`;
+    promptCount.hidden = promptBox.value.length < 200; // contorul apare doar aproape de limită
     refreshButtons();
   });
-  generateBtn.addEventListener('click', () => generate(promptBox.value.trim()));
 
   // --- 4. Prompturi din cache ---
   async function loadCached() {
@@ -321,28 +360,32 @@ function mountPanel() {
       const { prompts, items = [] } = await api(`/api/generate-show/cached?trackId=${encodeURIComponent(state.trackId)}`);
       for (const it of items) state.cachedInfo.set(it.prompt, { latencyMs: it.latencyMs, model: it.model });
       // Comparația „fără AI”: același track, show-ul din reguli (paleta implicită, ignoră orice prompt).
-      const rulesBtn = el('button', { type: 'button', class: 'hs-rules', title: 'Show-ul din reguli, fără AI: referință pentru comparație' },
+      const rulesBtn = h('button', { type: 'button', role: 'menuitem', class: 'ns-rules-btn', title: 'Show-ul din reguli, fără AI: referință pentru comparație' },
         'Fără AI (doar reguli): comparație');
       rulesBtn.addEventListener('click', () => {
         if (!state.rulesShow) return;
+        savedMenu.close();
         supersedeGeneration();
         emit('hs:show', state.rulesShow);
         showGenerator('rules');
         setStatus(genStatus, 'show din reguli, fără AI: aceleași secțiuni, efecte fixe pe tipul secțiunii');
         refreshButtons();
       });
-      cachedList.replaceChildren(rulesBtn, ...prompts.map((p) => {
-        const b = el('button', { type: 'button', title: p }, p.length > 60 ? `${p.slice(0, 57)}…` : p);
+      cachedList.replaceChildren(h('div', { class: 'ns-menu-title ns-label' }, 'Prompturi salvate · merg și fără internet'), ...prompts.map((p) => {
+        const b = h('button', { type: 'button', role: 'menuitem', title: p }, p);
         b.addEventListener('click', () => {
+          savedMenu.close();
           promptBox.value = p;
           promptCount.textContent = `${p.length}/300`;
           generate(p);
         });
         return b;
-      }));
-      if (!prompts.length) cachedList.append(el('span', { class: 'hs-muted' }, 'niciun prompt salvat încă'));
+      }), rulesBtn);
+      if (!prompts.length) cachedList.append(h('div', { class: 'ns-menu-title ns-muted' }, 'niciun prompt salvat încă'));
+      if (prompts.length) savedBtn.dataset.count = String(prompts.length);
+      else delete savedBtn.dataset.count;
     } catch (err) {
-      cachedList.replaceChildren(el('span', { class: 'hs-status err' }, err.message));
+      cachedList.replaceChildren(h('div', { class: 'ns-menu-title ns-status is-err' }, err.message));
     }
     refreshButtons();
   }
@@ -468,14 +511,63 @@ function mountPanel() {
   window.addEventListener('hs:track', refreshButtons);
 
   // --- 7. Ascunde panoul (U sau butonul din antet): scena pe tot ecranul pe peretele LED ---
-  const togglePanel = () => { panel.hidden = !panel.hidden; };
+  const togglePanel = () => { document.body.classList.toggle('ns-ui-hidden'); };
   hideBtn.addEventListener('click', togglePanel);
   window.addEventListener('keydown', (e) => {
     if (e.target.closest?.('input, textarea, .lil-gui') || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'u' || e.key === 'U') togglePanel();
   });
 
-  cachedList.replaceChildren(el('span', { class: 'hs-muted' }, 'încarcă întâi o melodie'));
+  // --- Brand (stânga sus): semnul + NEXT STAGE + „by DART” (Amsterdam Two) ---
+  function buildBrand() {
+    return h('div', { class: 'ns-brand ns-glass ns-ui', 'aria-label': 'Next Stage by DART' },
+      logoMark(30), h('span', { class: 'ns-brand-word' }, 'NEXT STAGE'), h('span', { class: 'ns-brand-by ns-keyword' }, 'by DART'));
+  }
+
+  // --- Transport (centru sus): Play (butonul #play din index.html, condus de main.js) + timp + preset de cameră ---
+  // Presetul se trimite ca hs:camera {preset, apply}; main.js îl aplică la alegere și la fiecare Play.
+  function buildTransport() {
+    const play = document.getElementById('play') ?? h('button', { id: 'play', type: 'button' });
+    play.className = 'ns-play';
+    play.replaceChildren(icon('play', 'ns-icon ns-i-play'), icon('pause', 'ns-icon ns-i-pause'));
+    play.title = 'Play / pauză (spațiu)';
+    play.setAttribute('aria-label', 'Play');
+    const time = h('span', { class: 'ns-time', 'aria-label': 'Poziția în melodie' });
+    const camName = h('span', { class: 'ns-cam-name' });
+    const camBtn = h('button', { type: 'button', class: 'ns-btn ns-cam-btn', title: 'Presetare de cameră: pornește odată cu Play' },
+      icon('camera'), camName, icon('chevronDown'));
+    const camMenu = h('div', { class: 'ns-menu ns-glass', role: 'menu' }, h('div', { class: 'ns-menu-title ns-label' }, 'Cameră la Play'));
+    const menu = popover(camBtn, camMenu);
+    const items = CAMERA_PRESETS.map((p) => h('button', {
+      type: 'button', role: 'menuitemradio', 'data-id': p.id,
+      onclick: () => { setPreset(p.id, true); menu.close(); },
+    }, p.label, p.sub ? h('span', { class: 'ns-menu-sub' }, p.sub) : null));
+    camMenu.append(...items);
+    function setPreset(id, apply) {
+      const p = CAMERA_PRESETS.find((c) => c.id === id) ?? CAMERA_PRESETS[0];
+      localStorage.setItem(CAMERA_KEY, p.id);
+      camName.textContent = p.id === 'free' ? 'Cameră' : p.label;
+      camBtn.classList.toggle('is-set', p.id !== 'free');
+      items.forEach((b) => {
+        b.classList.toggle('is-on', b.dataset.id === p.id);
+        b.setAttribute('aria-checked', String(b.dataset.id === p.id));
+      });
+      emit('hs:camera', { preset: p.id, apply });
+    }
+    // main.js își pune listener-ul după ce se termină importul panoului: presetul salvat pleacă într-un microtask.
+    queueMicrotask(() => setPreset(localStorage.getItem(CAMERA_KEY) ?? 'free', false));
+    let shown = '';
+    const tickTime = () => { // doar afișaj (rAF de UI), timpul show-ului rămâne getSongTime() în main.js
+      const dur = getTrackDuration();
+      const txt = dur ? `<b>${fmtTime(getPlaybackPosition())}</b> / ${fmtTime(dur)}` : '<b>0:00</b> / –:––';
+      if (txt !== shown) { time.innerHTML = txt; shown = txt; }
+      requestAnimationFrame(tickTime);
+    };
+    requestAnimationFrame(tickTime);
+    return h('div', { class: 'ns-transport ns-glass ns-ui' }, play, time, h('span', { class: 'ns-sep' }), camBtn, camMenu);
+  }
+
+  cachedList.replaceChildren(h('div', { class: 'ns-menu-title ns-muted' }, 'Încarcă întâi o melodie: prompturile salvate sunt pe melodie.'));
   refreshButtons();
   preloadFromUrl();
 

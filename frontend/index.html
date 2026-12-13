@@ -3,22 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hackstage</title>
+    <meta name="theme-color" content="#050506" />
+    <title>Next Stage · by DART</title>
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #05060a; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #050506; }
       #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-      #hud { position: fixed; top: 12px; left: 12px; z-index: 10; display: flex; gap: 8px; align-items: center;
-             font: 13px/1.2 ui-monospace, monospace; color: #cfd3dc; }
-      #hud button { font: inherit; padding: 6px 14px; cursor: pointer; }
-      #debug { background: rgba(0, 0, 0, 0.5); padding: 6px 8px; border-radius: 4px; }
+      #hud { position: fixed; left: 16px; bottom: 16px; z-index: 10; font: 12px/1.2 ui-monospace, monospace; color: #F7F7F5; }
+      #debug { background: rgba(5, 5, 6, 0.6); padding: 6px 8px; border-radius: 8px; }
     </style>
   </head>
   <body>
     <canvas id="stage"></canvas>
-    <div id="hud">
-      <button id="play">Play</button>
-      <div id="debug">t = 0.000 s</div>
-    </div>
+    <!-- #play e mutat de ui/panel.js în bara din centru sus; main.js îl conduce (click, stare). -->
+    <button id="play" type="button" aria-label="Play">Play</button>
+    <div id="hud"><div id="debug" hidden>t = 0.000 s</div></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

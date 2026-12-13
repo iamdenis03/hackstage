@@ -1,0 +1,113 @@
+/* Componentele interfeței peste scenă. Culori și fonturi doar din theme.css. */
+:root { --ns-side: 312px; --ns-gap: 16px; }
+
+/* ---- brand (stânga sus) ---- */
+.ns-brand {
+  position: fixed; top: var(--ns-gap); left: var(--ns-gap); z-index: 20;
+  display: flex; align-items: center; gap: 12px; padding: 8px 18px 8px 10px; border-radius: 99px;
+  pointer-events: none; user-select: none;
+}
+.ns-brand .ns-mark { width: 30px; height: 30px; }
+.ns-brand-word { font-weight: 900; font-size: 15px; line-height: 1; letter-spacing: var(--ns-ms-ls); }
+.ns-brand-by { font-size: 13px; line-height: 1; color: var(--ns-white); margin-left: 2px; }
+
+/* ---- transport (centru sus): Play + preset de cameră ---- */
+.ns-transport {
+  position: fixed; top: var(--ns-gap); left: 50%; transform: translateX(-50%); z-index: 20;
+  display: flex; align-items: center; gap: 6px; padding: 5px; border-radius: 99px;
+}
+.ns-play {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px;
+  background: var(--ns-lime); color: var(--ns-black); transition: transform 0.15s var(--ns-ease), background 0.15s ease;
+}
+.ns-play:hover:not(:disabled) { transform: scale(1.06); background: var(--ns-white); }
+.ns-play .ns-icon { width: 22px; height: 22px; }
+.ns-play .ns-i-pause, .ns-play.is-playing .ns-i-play { display: none; }
+.ns-play.is-playing .ns-i-pause { display: block; }
+.ns-time { min-width: 92px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ns-white-70); }
+.ns-time b { color: var(--ns-white); font-weight: 600; }
+.ns-sep { width: 1px; height: 24px; background: var(--ns-line); }
+.ns-cam-btn { gap: 8px; border: 0; padding: 0 14px 0 12px; }
+.ns-cam-btn .ns-cam-name { color: var(--ns-white); }
+.ns-cam-btn.is-set .ns-icon:first-child { color: var(--ns-lime); }
+.ns-cam-btn .ns-icon:last-child { width: 16px; height: 16px; color: var(--ns-white-45); }
+.ns-transport .ns-menu { top: calc(100% + 8px); right: 0; }
+
+/* ---- dock de prompt (jos) ---- */
+.ns-dock {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 20;
+  width: min(820px, calc(100vw - 2 * var(--ns-side))); min-width: 320px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.ns-dock-meta { display: flex; align-items: center; gap: 10px; min-height: 24px; padding: 0 12px; font-size: 12px; }
+.ns-dock-meta .ns-status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ns-gen {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; border-radius: 99px;
+  font-size: 11px; font-weight: 800; letter-spacing: var(--ns-ms-ls); border: 1px solid var(--ns-line); color: var(--ns-white-70);
+  white-space: nowrap;
+}
+.ns-gen.llm { background: var(--ns-lime); border-color: var(--ns-lime); color: var(--ns-black); }
+.ns-gen.cache { background: var(--ns-white); border-color: var(--ns-white); color: var(--ns-black); }
+.ns-gen.rules { border-color: var(--ns-white-45); color: var(--ns-white); }
+.ns-gen-meta { color: var(--ns-white-45); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+
+.ns-bar {
+  position: relative; display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 8px; border-radius: 99px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); transition: border-color 0.2s ease;
+}
+.ns-bar:focus-within { border-color: var(--ns-white-45); }
+.ns-bar.is-drop { border-color: var(--ns-lime); }
+.ns-bar input[type=text] {
+  flex: 1; min-width: 0; height: 44px; padding: 0 8px; border: 0; outline: 0; background: transparent;
+  color: var(--ns-white); font-size: 15px; font-weight: 600;
+}
+.ns-bar input[type=text]::placeholder { color: var(--ns-white-45); }
+.ns-count { font-size: 11px; color: var(--ns-white-45); font-variant-numeric: tabular-nums; }
+.ns-count[hidden] { display: none; }
+.ns-send {
+  position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px;
+  background: var(--ns-lime); color: var(--ns-black); transition: transform 0.15s var(--ns-ease), background 0.15s ease;
+}
+.ns-send:hover:not(:disabled) { transform: translateY(-2px); background: var(--ns-white); }
+.ns-send:disabled { opacity: 1; background: var(--ns-line); color: var(--ns-white-45); }
+.ns-send .ns-icon { width: 22px; height: 22px; stroke-width: 2.4; }
+.ns-bar.is-busy .ns-send { background: var(--ns-line); color: var(--ns-white); }
+.ns-bar.is-busy .ns-send .ns-icon { opacity: 0; }
+.ns-bar.is-busy .ns-send::after {
+  content: ''; position: absolute; inset: 11px; border-radius: 99px;
+  border: 2.5px solid var(--ns-white-10); border-top-color: var(--ns-lime); animation: ns-spin 0.8s linear infinite;
+}
+.ns-bar.is-busy::after {
+  content: ''; position: absolute; left: 28px; right: 28px; bottom: -1px; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--ns-lime), transparent); background-size: 40% 100%; background-repeat: no-repeat;
+  animation: ns-scan 1.4s ease-in-out infinite;
+}
+@keyframes ns-scan { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+.ns-saved-btn { position: relative; }
+.ns-saved-btn[data-count]::after {
+  content: attr(data-count); position: absolute; top: 4px; right: 3px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 99px;
+  background: var(--ns-white); color: var(--ns-black); font-size: 9px; font-weight: 900; line-height: 15px; text-align: center;
+}
+
+/* chip-uri atașate în bară (melodie, inspirații) */
+.ns-chips { display: flex; gap: 6px; flex: none; max-width: 45%; overflow: hidden; }
+.ns-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; max-width: 220px; padding: 0 12px 0 8px; border-radius: 99px;
+  background: var(--ns-white-10); color: var(--ns-white); font-size: 12px; white-space: nowrap; overflow: hidden; border: 0;
+}
+.ns-chip .ns-icon { width: 16px; height: 16px; color: var(--ns-lime); }
+.ns-chip span { overflow: hidden; text-overflow: ellipsis; }
+.ns-chip img { width: 22px; height: 22px; border-radius: 99px; object-fit: cover; }
+
+/* meniuri deasupra barei */
+.ns-dock .ns-menu { bottom: calc(100% + 10px); top: auto; transform: translateY(4px); }
+.ns-dock .ns-menu.is-open { transform: none; }
+.ns-attach-menu { left: 0; }
+.ns-saved-menu { right: 0; width: min(460px, 100%); max-height: 50vh; overflow-y: auto; }
+.ns-saved-menu button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 38px; }
+.ns-saved-menu .ns-rules-btn { border: 1px dashed var(--ns-line); color: var(--ns-white-70); }
+
+@media (max-width: 1100px) { :root { --ns-side: 24px; } }
+@media (prefers-reduced-motion: reduce) {
+  .ns-bar.is-busy::after { animation: none; background: var(--ns-lime); opacity: 0.6; }
+}

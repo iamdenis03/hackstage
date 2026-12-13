@@ -1,0 +1,117 @@
+/* Next Stage by DART: tokenurile din brand guidelines (slide-urile Culori + Tipografie).
+   Negru scenă #050506 (~60% din ce se vede), alb #F7F7F5 (~30%), verde DART #D1FE17 (~10%: doar acțiunea
+   principală, starea activă și accentele). Pe verde scriem doar cu negru.
+   Montserrat (Black 900 titluri, SemiBold 600 text/butoane), spațiere 0,04 em.
+   Amsterdam Two: doar cuvinte-cheie, verde, spațiere 0,32 em, contur 0,05 em. Fontul NU are ă, ș, ț. */
+@font-face {
+  font-family: 'Amsterdam Two';
+  src: url('/fonts/amsterdam-two.ttf') format('truetype');
+  font-display: block;
+}
+
+:root {
+  --ns-black: #050506;
+  --ns-white: #F7F7F5;
+  --ns-lime: #D1FE17;
+  --ns-card: #141415;
+  --ns-line: #2A2A2B;
+  --ns-glass: rgba(20, 20, 21, 0.86);
+  --ns-white-70: rgba(247, 247, 245, 0.7);
+  --ns-white-45: rgba(247, 247, 245, 0.45);
+  --ns-white-10: rgba(247, 247, 245, 0.1);
+  --ns-ms-ls: 0.04em;
+  --ns-am-ls: 0.32em;
+  --ns-am-st: 0.05em;
+  --ns-font: 'Montserrat', Arial, sans-serif;
+  --ns-script: 'Amsterdam Two', cursive;
+  --ns-radius: 20px;
+  --ns-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+html, body { background: var(--ns-black); color: var(--ns-white); color-scheme: dark; }
+body { font-family: var(--ns-font); font-weight: 600; letter-spacing: var(--ns-ms-ls); -webkit-font-smoothing: antialiased; }
+
+/* Interfața ascunsă (tasta U): rămâne doar scena. */
+body.ns-ui-hidden .ns-ui { opacity: 0 !important; pointer-events: none !important; }
+.ns-ui { transition: opacity 0.3s ease; }
+
+/* ---- primitive ---- */
+.ns-glass {
+  background: var(--ns-glass);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--ns-line);
+}
+.ns-keyword {
+  font-family: var(--ns-script);
+  font-weight: 400;
+  letter-spacing: var(--ns-am-ls);
+  -webkit-text-stroke: var(--ns-am-st) currentColor;
+  paint-order: stroke fill;
+  color: var(--ns-lime);
+}
+.ns-title { font-weight: 900; letter-spacing: var(--ns-ms-ls); margin: 0; }
+.ns-label { font-size: 12px; font-weight: 600; letter-spacing: var(--ns-ms-ls); color: var(--ns-white-70); margin: 0; }
+.ns-muted { color: var(--ns-white-45); font-size: 12px; }
+
+.ns-ui button, .ns-ui input, .ns-ui select, .ns-ui textarea { font-family: var(--ns-font); letter-spacing: var(--ns-ms-ls); }
+.ns-ui button { cursor: pointer; }
+.ns-ui button:disabled { cursor: default; opacity: 0.4; }
+.ns-ui :focus-visible { outline: 2px solid var(--ns-lime); outline-offset: 2px; }
+
+.ns-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 40px; padding: 0 16px; border-radius: 99px;
+  font-size: 13px; font-weight: 600; color: var(--ns-white);
+  background: transparent; border: 1px solid var(--ns-line);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.ns-btn:hover:not(:disabled) { background: var(--ns-line); }
+.ns-btn--lime { background: var(--ns-lime); border-color: var(--ns-lime); color: var(--ns-black); font-weight: 800; }
+.ns-btn--lime:hover:not(:disabled) { background: var(--ns-white); border-color: var(--ns-white); }
+.ns-btn--block { width: 100%; }
+.ns-icon-btn {
+  display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0;
+  border-radius: 99px; border: 0; background: transparent; color: var(--ns-white);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.ns-icon-btn:hover:not(:disabled) { background: var(--ns-line); }
+.ns-icon-btn.is-on { color: var(--ns-lime); }
+.ns-icon { width: 20px; height: 20px; display: block; flex: none; }
+
+/* segmentat (Simplu / Mediu / Intens, 16:9 / 9:16 …) */
+.ns-seg { display: flex; gap: 4px; padding: 4px; border-radius: 99px; background: var(--ns-black); border: 1px solid var(--ns-line); }
+.ns-seg button {
+  flex: 1; min-height: 32px; border-radius: 99px; border: 0; background: transparent;
+  color: var(--ns-white-70); font-size: 12px; font-weight: 600;
+}
+.ns-seg button:hover:not(:disabled) { color: var(--ns-white); }
+.ns-seg button.is-on { background: var(--ns-white); color: var(--ns-black); }
+
+/* meniu derulant ancorat */
+.ns-menu {
+  position: absolute; z-index: 40; min-width: 290px; padding: 6px; border-radius: 18px;
+  display: flex; flex-direction: column; gap: 2px;
+  opacity: 0; transform: translateY(-4px); pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s var(--ns-ease);
+}
+.ns-menu.is-open { opacity: 1; transform: none; pointer-events: auto; }
+.ns-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  min-height: 38px; padding: 0 12px; border-radius: 12px; border: 0;
+  background: transparent; color: var(--ns-white); font-size: 13px; font-weight: 600;
+}
+.ns-menu button:hover:not(:disabled) { background: var(--ns-line); }
+.ns-menu button.is-on { color: var(--ns-lime); }
+.ns-menu button .ns-menu-sub { margin-left: auto; color: var(--ns-white-45); font-size: 11px; }
+.ns-menu-title { padding: 8px 12px 4px; }
+
+.ns-status { min-height: 16px; font-size: 12px; color: var(--ns-white-70); }
+.ns-status.is-err { color: var(--ns-white); }
+.ns-status.is-err::before { content: '!'; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px;
+  border-radius: 99px; background: var(--ns-white); color: var(--ns-black); font-weight: 900; font-size: 11px; vertical-align: -3px; }
+
+@keyframes ns-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .ns-ui, .ns-menu { transition: none; }
+}

@@ -69,7 +69,13 @@ let cinematic = params.get('cinematic') === '1' ||
   (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam') && !params.has('venue'));
 function setCinematic(on) {
   cinematic = !!on;
-  if (!cinematic) { camera.fov = 50; camera.updateProjectionMatrix(); }
+  // Pe venue, unghiurile fixe își pun singure fov-ul; resetul la 50° ar sări din cadrul cinematic.
+  if (!cinematic && !params.has('venue')) { camera.fov = 50; camera.updateProjectionMatrix(); }
+}
+// Camera cinematică lucrează la 5–60 m de scenă; vederile venue (ex. `ref`, la 700 m) lasă near/far strânse
+// (near ≈ 580 m), care ar tăia toată scena. Le refac înainte de fiecare cadru cinematic (și în export).
+function cinematicClip() {
+  if (camera.near !== 0.1 || camera.far !== 800) { camera.near = 0.1; camera.far = 800; camera.updateProjectionMatrix(); }
 }
 const cinematicActive = () => cinematic || (isExportMode() && params.get('cinematic') !== '0');
 // Camerele fixe (tastele 1–4): preiau imediat controlul manual.
@@ -289,6 +295,24 @@ window.__hs.applyQuality = applyQuality;
 // Scenă dedicată (`?venue=portal`, `&view=ref|front|elevated|threeq|side|rear|portal|wings|truss`): vezi src/venue/.
 const venue = venueName ? setupVenue(venueName, { scene, renderer, camera, controls, lights: venueLights }) : null;
 if (venue) { venue.setView(params.get('view') ?? 'ref'); window.__hs.venue = venue; }
+
+// Presetările de cameră din interfață (hs:camera {preset, apply}): se aplică la alegere (apply) și la fiecare Play.
+// 'free' = nu atinge camera. Pe venue, unghiurile fixe sunt vederi din venue.js; pe scena clasică, camerele 1–4.
+const VENUE_VIEWS = { audience: 'audience', 'three-quarter': 'audience34', close: 'portal', side: 'threeq', top: 'elevated' };
+const CLASSIC_CAMS = { audience: 1, 'three-quarter': 2, close: 1, side: 2, top: 3 };
+let cameraPreset = 'free';
+function applyCameraPreset(p = cameraPreset) {
+  if (!p || p === 'free') return;
+  promo.setCameraOn(false);
+  if (p === 'cinematic') { setCinematic(true); return; }
+  if (venue && VENUE_VIEWS[p]) { setCinematic(false); venue.setView(VENUE_VIEWS[p]); }
+  else if (CLASSIC_CAMS[p]) setCamera(CLASSIC_CAMS[p]);
+}
+window.addEventListener('hs:camera', (e) => {
+  cameraPreset = e.detail?.preset ?? 'free';
+  if (e.detail?.apply) applyCameraPreset();
+});
+Object.assign(window.__hs, { applyCameraPreset });
 applyAtmosphere();
 applyQuality(qualityName);
 
@@ -380,10 +404,14 @@ async function togglePlay() {
   try {
     await ensureTrack();
     if (isPlaying()) pausePlayback();
-    else await resumePlayback(); // de la poziția curentă; de la 0 dacă melodia s-a terminat
+    else {
+      applyCameraPreset(); // presetul ales în interfață pornește odată cu melodia
+      await resumePlayback(); // de la poziția curentă; de la 0 dacă melodia s-a terminat
+    }
   } catch (err) {
     console.error(err);
-    playBtn.textContent = 'Eroare (vezi consola)';
+    playBtn.title = `Eroare: ${err?.message ?? err} (vezi consola)`;
+    reportError('track', `nu pot porni melodia (${err?.message ?? err})`);
   }
 }
 async function seekBy(sec) {
@@ -412,7 +440,7 @@ window.addEventListener('keydown', async (e) => {
   else if (e.key === '.') setUserOffsetMs(getUserOffsetMs() + 10);
   else if (e.key === '/') setUserOffsetMs(0);
   else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
-  else if (e.key === 'r' || e.key === 'R') { await ensureTrack(); await startPlayback(0); }
+  else if (e.key === 'r' || e.key === 'R') { await ensureTrack(); applyCameraPreset(); await startPlayback(0); }
   else if (e.key === 'ArrowLeft') seekBy(e.shiftKey ? -0.1 : -2);
   else if (e.key === 'ArrowRight') seekBy(e.shiftKey ? 0.1 : 2);
   else if (e.key === 'm' || e.key === 'M') setPlaybackMode(playbackMode === 'strict' ? 'preview' : 'strict');
@@ -481,6 +509,7 @@ if (params.has('bench')) {
   });
 }
 
+let playShown = null;
 let fpsFrames = 0;
 let fpsLast = performance.now();
 let fps = 0;
@@ -512,7 +541,7 @@ function frame(now) {
   }
   prevNow = now;
   if (promo.isCameraOn()) { /* camera de teaser e o funcție de songTime */ }
-  else if (cinematicActive()) controls.target.copy(cine.update(songT, camera)); // același timp ca luminile
+  else if (cinematicActive()) { cinematicClip(); controls.target.copy(cine.update(songT, camera)); } // același timp ca luminile
   else controls.update();
   promo.update(songT, { playing: isPlaying() });
   const benchState = bench ? bench.update(sampleDt) : 'idle';
@@ -539,7 +568,12 @@ function frame(now) {
     fpsLast = now;
   }
   if (showDev) debugEl.textContent = `t = ${songT.toFixed(3)} s · ${fps.toFixed(0)} fps · ${QUALITY_PRESETS[qualityName].label} · ${beamsRendered}/${sceneApi.beams.count} fascicule`;
-  playBtn.textContent = isPlaying() ? 'Pauză' : 'Play';
+  const playing = isPlaying();
+  if (playing !== playShown) { // butonul din interfață: iconița play/pauză vine din clasă
+    playShown = playing;
+    playBtn.classList.toggle('is-playing', playing);
+    playBtn.setAttribute('aria-label', playing ? 'Pauză' : 'Play');
+  }
   if (!hudEl.hidden) renderHud(songT);
 }
 requestAnimationFrame(frame);
