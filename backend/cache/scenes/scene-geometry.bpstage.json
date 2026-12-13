@@ -1,0 +1,551 @@
+{
+ "sceneConfig": {
+  "version": "1.0",
+  "sceneId": "bpstage",
+  "stageType": "festival-main",
+  "dimensions": {
+   "width": 44.0,
+   "depth": 32.0,
+   "height": 17
+  },
+  "screens": {
+   "layout": "center-sides",
+   "items": [
+    {
+     "id": "scr-center",
+     "role": "center",
+     "position": [
+      0,
+      3,
+      16
+     ],
+     "size": [
+      13,
+      6
+     ]
+    },
+    {
+     "id": "scr-left",
+     "role": "side-left",
+     "position": [
+      17,
+      3,
+      9
+     ],
+     "size": [
+      8,
+      5
+     ]
+    },
+    {
+     "id": "scr-right",
+     "role": "side-right",
+     "position": [
+      -17,
+      3,
+      9
+     ],
+     "size": [
+      8,
+      5
+     ]
+    }
+   ]
+  },
+  "palette": {
+   "primary": "#22ff33",
+   "secondary": "#c020ff",
+   "accent": "#ffffff"
+  },
+  "fixtures": [
+   {
+    "id": "fx-back-0",
+    "type": "beam",
+    "group": "back",
+    "position": [
+     -18.0,
+     9.0,
+     6.0
+    ],
+    "pan": 0.0,
+    "tilt": -20.0
+   },
+   {
+    "id": "fx-back-1",
+    "type": "beam",
+    "group": "back",
+    "position": [
+     -14.0,
+     9.0,
+     6.0
+    ],
+    "pan": 0.0,
+    "tilt": -20.0
+   },
+   {
+    "id": "fx-back-2",
+    "type": "beam",
+    "group": "back",
+    "position": [
+     -10.0,
+     9.0,
+     6.0
+    ],
+    "pan": 0.0,
+    "tilt": -20.0
+   },
+   {
+    "id": "fx-back-3",
+    "type": "beam",
+    "group": "back",
+    "position": [
+     -6.0,
+     9.0,
+     6.0
+    ],
+    "pan": 0.0,
+    "tilt": -20.0
+   },
+   {
+    "id": "fx-back-4",
+    "type": "beam",
+    "group": "back",
+    "position": [
+     -2.0,
+     9.0,
+     6.0
+    ],
+    "pan": 0.0,
+    "tilt": -20.0
+   },
+   {
+    "id": "fx-back-5",
+    "type": "beam",
+    "group": "back",
+    "position": [
+     2.0,
+     9.0,
+     6.0
+    ],
+    "pan": 0.0,
+    "tilt": -20.0
+   },
+   {
+    "id": "fx-back-6",
+    "type": "beam",
+    "group": "back",
+    "position": [
+     6.0,
+     9.0,
+     6.0
+    ],
+    "pan": 0.0,
+    "tilt": -20.0
+   },
+   {
+    "id": "fx-back-7",
+    "type": "beam",
+    "group": "back",
+    "position": [
+     10.0,
+     9.0,
+     6.0
+    ],
+    "pan": 0.0,
+    "tilt": -20.0
+   },
+   {
+    "id": "fx-back-8",
+    "type": "beam",
+    "group": "back",
+    "position": [
+     14.0,
+     9.0,
+     6.0
+    ],
+    "pan": 0.0,
+    "tilt": -20.0
+   },
+   {
+    "id": "fx-back-9",
+    "type": "beam",
+    "group": "back",
+    "position": [
+     18.0,
+     9.0,
+     6.0
+    ],
+    "pan": 0.0,
+    "tilt": -20.0
+   },
+   {
+    "id": "fx-back-10",
+    "type": "wash",
+    "group": "back",
+    "position": [
+     -8.0,
+     5.0,
+     12.0
+    ],
+    "pan": 90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-back-11",
+    "type": "wash",
+    "group": "back",
+    "position": [
+     -4.8,
+     5.0,
+     12.0
+    ],
+    "pan": 90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-back-12",
+    "type": "wash",
+    "group": "back",
+    "position": [
+     -1.6,
+     5.0,
+     12.0
+    ],
+    "pan": 90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-back-13",
+    "type": "wash",
+    "group": "back",
+    "position": [
+     1.6,
+     5.0,
+     12.0
+    ],
+    "pan": -90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-back-14",
+    "type": "wash",
+    "group": "back",
+    "position": [
+     4.8,
+     5.0,
+     12.0
+    ],
+    "pan": -90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-back-15",
+    "type": "wash",
+    "group": "back",
+    "position": [
+     8.0,
+     5.0,
+     12.0
+    ],
+    "pan": -90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-front-0",
+    "type": "wash",
+    "group": "front",
+    "position": [
+     -20.0,
+     3.0,
+     3.0
+    ],
+    "pan": 90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-front-1",
+    "type": "wash",
+    "group": "front",
+    "position": [
+     -14.29,
+     3.0,
+     3.0
+    ],
+    "pan": 90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-front-2",
+    "type": "wash",
+    "group": "front",
+    "position": [
+     -8.57,
+     3.0,
+     3.0
+    ],
+    "pan": 90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-front-3",
+    "type": "wash",
+    "group": "front",
+    "position": [
+     -2.86,
+     3.0,
+     3.0
+    ],
+    "pan": 90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-front-4",
+    "type": "wash",
+    "group": "front",
+    "position": [
+     2.86,
+     3.0,
+     3.0
+    ],
+    "pan": -90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-front-5",
+    "type": "wash",
+    "group": "front",
+    "position": [
+     8.57,
+     3.0,
+     3.0
+    ],
+    "pan": -90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-front-6",
+    "type": "wash",
+    "group": "front",
+    "position": [
+     14.29,
+     3.0,
+     3.0
+    ],
+    "pan": -90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-front-7",
+    "type": "wash",
+    "group": "front",
+    "position": [
+     20.0,
+     3.0,
+     3.0
+    ],
+    "pan": -90.0,
+    "tilt": -10.0
+   },
+   {
+    "id": "fx-floor-0",
+    "type": "strobe",
+    "group": "floor",
+    "position": [
+     -9.68,
+     0.2,
+     2
+    ],
+    "pan": 0,
+    "tilt": 10
+   },
+   {
+    "id": "fx-floor-1",
+    "type": "strobe",
+    "group": "floor",
+    "position": [
+     9.68,
+     0.2,
+     2
+    ],
+    "pan": 0,
+    "tilt": 10
+   },
+   {
+    "id": "fx-sides-0",
+    "type": "wash",
+    "group": "sides",
+    "position": [
+     -21.0,
+     8.5,
+     16.0
+    ],
+    "pan": 90,
+    "tilt": -10
+   },
+   {
+    "id": "fx-sides-1",
+    "type": "wash",
+    "group": "sides",
+    "position": [
+     21.0,
+     8.5,
+     16.0
+    ],
+    "pan": -90,
+    "tilt": -10
+   }
+  ],
+  "haze": {
+   "density": 0.4
+  },
+  "source": {
+   "kind": "photo",
+   "templateId": "festival-main"
+  }
+ },
+ "geometry": {
+  "version": "1.0",
+  "camera": {
+   "position": [
+    -0.051,
+    9.957,
+    -46.618
+   ],
+   "target": [
+    0.174,
+    10.884,
+    9.831
+   ],
+   "fovDeg": 37.395
+  },
+  "pieces": [
+   {
+    "id": "pc-1",
+    "kind": "deck",
+    "position": [
+     0,
+     0,
+     10
+    ],
+    "size": [
+     44,
+     2,
+     20
+    ]
+   },
+   {
+    "id": "pc-2",
+    "kind": "deck",
+    "position": [
+     0,
+     2,
+     14
+    ],
+    "size": [
+     14,
+     1,
+     8
+    ]
+   },
+   {
+    "id": "pc-3",
+    "kind": "tower",
+    "position": [
+     -19,
+     2,
+     12
+    ],
+    "size": [
+     3,
+     14,
+     3
+    ]
+   },
+   {
+    "id": "pc-4",
+    "kind": "tower",
+    "position": [
+     19,
+     2,
+     12
+    ],
+    "size": [
+     3,
+     14,
+     3
+    ]
+   },
+   {
+    "id": "pc-5",
+    "kind": "truss",
+    "from": [
+     -19,
+     16,
+     12
+    ],
+    "to": [
+     19,
+     16,
+     12
+    ]
+   },
+   {
+    "id": "pc-6",
+    "kind": "truss",
+    "from": [
+     -8,
+     12,
+     14
+    ],
+    "to": [
+     8,
+     12,
+     14
+    ]
+   },
+   {
+    "id": "pc-7",
+    "kind": "line-array",
+    "position": [
+     -17,
+     6,
+     8
+    ],
+    "size": [
+     1.5,
+     6,
+     1.5
+    ]
+   },
+   {
+    "id": "pc-8",
+    "kind": "line-array",
+    "position": [
+     17,
+     6,
+     8
+    ],
+    "size": [
+     1.5,
+     6,
+     1.5
+    ]
+   }
+  ]
+ },
+ "meta": {
+  "generator": "llm",
+  "mode": "geometry",
+  "attempts": 1,
+  "iterations": 2,
+  "status": "ok",
+  "reprojPx": 20.5,
+  "latencyMs": 17880,
+  "model": "claude-sonnet-5-5",
+  "overlays": [
+   "/api/scenes/bpstage/overlay/0.png",
+   "/api/scenes/bpstage/overlay/1.png",
+   "/api/scenes/bpstage/overlay/2.png"
+  ]
+ }
+}
