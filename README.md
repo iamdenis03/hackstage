@@ -37,6 +37,17 @@ The default stage is **THE PORTAL**: a festival main stage with a giant LED ring
 <td width="50%"><img src="docs/img/portal-cyan-red.jpg" alt="Drop: red and cyan color split across the stage"><br><sub><b>Drop.</b> Color split, beams on every beat.</sub></td>
 </tr></table>
 
+### LED SCREENS.<br>YOUR CLIP OR OURS.
+
+The LED ring, the wings and the DJ booth are live screens. Drop an **mp4** on the **Screens** card in the upload rail: the ring plays the whole frame, the wings play a tighter crop. No clip? The screens generate **fluid**, **shapes** or **ribbons** from the show's colors, pulsing on the beat (**Auto** switches with each section).
+
+<p align="center"><img src="docs/img/portal-screens-fluid.jpg" alt="THE PORTAL with fluid generated content on the LED ring and wings, red beams fanning out" width="100%"></p>
+
+<table><tr>
+<td width="50%"><img src="docs/img/portal-screens-shapes.jpg" alt="Shapes: a hexagon tunnel on the LED ring"><br><sub><b>Shapes.</b> A hexagon tunnel, rings on the beat.</sub></td>
+<td width="50%"><img src="docs/img/portal-screens-ribbons.jpg" alt="Ribbons: light ribbons across the ring and the wings"><br><sub><b>Ribbons.</b> Light ribbons across every screen.</sub></td>
+</tr></table>
+
 ## TRY IT.<br>IN ONE MINUTE.
 
 No keys and no back-end needed for the stage and the show:
