@@ -1,0 +1,48 @@
+"""Modul geometrie: validare de bun-simț, derivarea SceneConfig, bucla detectare → corectură (client fals)."""
+import pytest
+
+from app import contracts, geometry
+from geometry_data import (DET, RISER_AT_Y_1, ROW_BEAM, ROW_WASH, TOWER_AT_X_100, TOWER_AT_Y_MINUS_1,
+                           TRUSS_THROUGH_CENTER_SCREEN, with_piece)
+
+
+def test_derive_valid():
+    assert geometry.detection_errors(DET) == []
+    sc = geometry.derive_scene("x", DET)
+    assert contracts.errors("scene-config", sc) == []
+    assert contracts.errors("stage-geometry", geometry.to_geometry(DET)) == []
+
+
+def test_beam_cap_and_fixture_cap():  # Review Focus 4
+    det = {**DET, "fixtureRows": [{**ROW_BEAM, "count": 12}] * 3 + [{**ROW_WASH, "count": 12}] * 2}
+    sc = geometry.derive_scene("x", det)
+    assert sum(f["type"] == "beam" for f in sc["fixtures"]) <= 24 and len(sc["fixtures"]) <= 32
+    assert contracts.errors("scene-config", sc) == []
+
+
+def test_adds_floor_and_sides_when_missing():
+    groups = {f["group"] for f in geometry.derive_scene("x", DET)["fixtures"]}
+    assert {"floor", "sides"} <= groups
+
+
+def test_no_main_deck():
+    det = {**DET, "pieces": [p for p in DET["pieces"] if p["kind"] != "deck"] + [RISER_AT_Y_1]}
+    assert any("y=0" in e for e in geometry.detection_errors(det))
+
+
+def test_below_floor_and_out_of_bounds():
+    assert geometry.detection_errors(with_piece(DET, TOWER_AT_Y_MINUS_1))
+    assert geometry.detection_errors(with_piece(DET, TOWER_AT_X_100))
+
+
+def test_truss_through_screen():
+    assert any("screen" in e for e in geometry.detection_errors(with_piece(DET, TRUSS_THROUGH_CENTER_SCREEN)))
+
+
+def test_camera_must_face_stage():
+    assert geometry.detection_errors({**DET, "camera": {**DET["camera"], "position": [0, 4, 5]}})
+
+
+@pytest.mark.parametrize("bad", [{}, {**DET, "pieces": []}, {**DET, "extra": 1}])
+def test_schema_errors(bad):
+    assert geometry.detection_errors(bad)
