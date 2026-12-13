@@ -3,7 +3,7 @@ import io
 import math
 
 import pytest
-from PIL import Image, ImageChops
+from PIL import Image
 
 from app import overlay
 from geometry_data import DET, png
@@ -30,5 +30,5 @@ def test_project_portrait():  # Review Focus 3
 def test_draw_overlay_size_and_marks():
     out = Image.open(io.BytesIO(overlay.draw_overlay(png(800, 600), DET)))
     assert out.size == (800, 600)
-    base = Image.open(io.BytesIO(png(800, 600))).convert("RGB")
-    assert ImageChops.difference(out.convert("RGB"), base).getbbox() is not None
+    colors = {c for _, c in out.convert("RGB").getcolors(800 * 600)}
+    assert (255, 43, 214) in colors and (0, 229, 255) in colors  # rânduri (magenta) și ecran (cyan) desenate

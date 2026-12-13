@@ -81,7 +81,7 @@ def _deck_extent(doc: dict) -> tuple[float, float]:
 def dimensions(doc: dict) -> dict:
     w, dep = _deck_extent(doc)
     top = max(p[1] for _, p in _points(doc))
-    tops = [p["position"][1] + p["size"][1] for p in doc["pieces"] if "size" in p]
+    tops = [p["position"][1] + p["size"][1] for p in doc["pieces"] if "size" in p and "position" in p]
     h = max([top, *tops]) + 1
     return {"width": _r(_clamp(w, 4, 80)), "depth": _r(_clamp(dep, 3, 40)), "height": _r(_clamp(h, 3, 30))}
 
@@ -97,7 +97,15 @@ def _crosses_screen(a: list[float], b: list[float], s: dict) -> bool:
 
 
 def detection_errors(doc) -> list[str]:
-    """Schemă + reguli de bun-simț + SceneConfig derivat valid. Max 10 mesaje (în engleză: merg în retry)."""
+    """Schemă + reguli de bun-simț + SceneConfig derivat valid. Max 10 mesaje (în engleză: merg în retry).
+    Nu aruncă niciodată: un caz neprevăzut devine o eroare de retry, nu un 500."""
+    try:
+        return _detection_errors(doc)
+    except Exception as e:  # noqa: BLE001
+        return [f"<root>: unusable reconstruction ({type(e).__name__}: {e})"]
+
+
+def _detection_errors(doc) -> list[str]:
     errs = sorted(_validator().iter_errors(doc), key=lambda e: [str(p) for p in e.absolute_path])
     out = [f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message[:160]}" for e in errs]
     if out:
@@ -175,6 +183,11 @@ def derive_scene(scene_id: str, doc: dict) -> dict:
         fixtures += [{"id": f"fx-sides-{i}", "type": "wash", "group": "sides",
                       "position": [_r(sx * (w / 2 - 1)), _r(h / 2), _r(d / 2)], "pan": -90 * sx, "tilt": -10}
                      for i, sx in enumerate((-1, 1))]
+    for i, sx in enumerate((-1, 1, -0.5, 0.5)):  # contractul cere minim 4 corpuri
+        if len(fixtures) >= 4:
+            break
+        fixtures.append({"id": f"fx-floor-pad-{i}", "type": "strobe", "group": "floor",
+                         "position": [_r(sx * w * 0.22), 0.2, 2], "pan": 0, "tilt": 10})
     while len(fixtures) > MAX_FIXTURES:  # tai din coada corpurilor non-beam
         i = max(i for i, f in enumerate(fixtures) if f["type"] != "beam")
         fixtures.pop(i)
@@ -249,12 +262,14 @@ def _img(data: bytes, media_type: str) -> dict:
                                         "data": base64.standard_b64encode(data).decode("ascii")}}
 
 
-def _detect(client, model: str, img: bytes, media_type: str) -> tuple[dict, int]:
+def _detect(client, model: str, img: bytes, media_type: str, t0: float) -> tuple[dict, int]:
     messages = [{"role": "user", "content": [_img(img, media_type), {"type": "text", "text": "Reconstruct this stage."}]}]
     failure = None
     for attempt in (1, 2):
         try:
-            text = llm._call(client, model, messages, system=GEOMETRY_SYSTEM, max_tokens=MAX_TOKENS, timeout=GEOM_CALL_S)
+            left = GEOM_TOTAL_S - (time.perf_counter() - t0)  # și detectarea intră în plafonul total
+            text = llm._call(client, model, messages, system=GEOMETRY_SYSTEM, max_tokens=MAX_TOKENS,
+                             timeout=max(1.0, min(GEOM_CALL_S, left)))
         except llm.LLMFailure as f:
             f.attempts = attempt
             raise
@@ -304,7 +319,7 @@ def scene_geometry(scene_id: str, image_bytes: bytes, media_type: str | None = N
     model = os.environ.get("LLM_MODEL_VISION", "claude-sonnet-5-5")
     client = llm._client()
     try:
-        doc, attempts = _detect(client, model, img, media_type)
+        doc, attempts = _detect(client, model, img, media_type, t0)
     except llm.LLMFailure as f:
         return build_scene(scene_id), None, {"generator": "rules", "mode": "geometry",
                                              "attempts": getattr(f, "attempts", 1), "latencyMs": ms(),
@@ -316,7 +331,7 @@ def scene_geometry(scene_id: str, image_bytes: bytes, media_type: str | None = N
             break
         try:
             doc, status = _refine(client, model, img, media_type, overlays[-1], doc, min(GEOM_CALL_S, left))
-        except (ValueError, llm.LLMFailure) as e:  # rămâne ultima geometrie validă
+        except Exception as e:  # noqa: BLE001  — orice eșec al corecturii: rămâne ultima geometrie validă
             log.warning("geometry refine %d: %s", iterations + 1, e)
             break
         iterations += 1

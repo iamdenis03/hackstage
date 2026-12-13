@@ -95,3 +95,40 @@ def test_time_cap_skips_refine(fake, monkeypatch):
     client = fake(json.dumps(DET))
     _, _, meta, _ = geometry.scene_geometry("x", png())
     assert meta["iterations"] == 0 and len(client.calls) == 1
+
+
+# ---------------------------------------------------------------- review final
+TRUSS_WITH_SIZE = {"id": "pc-60", "kind": "truss", "from": [-6, 8, 1], "to": [6, 8, 1], "size": [0.4, 0.4, 12]}
+
+
+def test_truss_with_size_does_not_crash():
+    det = with_piece(DET, TRUSS_WITH_SIZE)
+    assert geometry.detection_errors(det) == []
+    assert contracts.errors("scene-config", geometry.derive_scene("x", det)) == []
+
+
+def test_refine_crash_keeps_valid_scene(fake, monkeypatch):
+    fake(json.dumps(DET), json.dumps({**DET, "status": "adjusted"}))
+    real = geometry.detection_errors
+    calls = []
+
+    def boom(doc):
+        calls.append(1)
+        if len(calls) > 1:
+            raise RuntimeError("bug")
+        return real(doc)
+    monkeypatch.setattr(geometry, "detection_errors", boom)
+    sc, geo, meta, _ = geometry.scene_geometry("x", png())
+    assert geo == geometry.to_geometry(DET) and contracts.errors("scene-config", sc) == []
+
+
+def test_single_small_row_still_valid():
+    det = {**DET, "fixtureRows": [{**ROW_BEAM, "count": 1, "group": "floor", "type": "strobe"}]}
+    assert geometry.detection_errors(det) == []
+
+
+def test_detection_respects_total_cap(fake, monkeypatch):
+    monkeypatch.setattr(geometry, "GEOM_TOTAL_S", 10.0)
+    client = fake("nu e json", json.dumps(DET))
+    geometry.scene_geometry("x", png())
+    assert all(c["timeout"] <= 10.0 for c in client.calls)
