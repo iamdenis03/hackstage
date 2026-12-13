@@ -28,6 +28,13 @@ import mockShowCues from '../../shared/mocks/show-cues.example.json';
 
 const TRACK_URL = '/demo.mp3';
 const params = new URLSearchParams(location.search);
+// Scena implicită = THE PORTAL cu show-ul (NIBIRU). `?venue=none` = scena generată clasică;
+// `?scene=`, `?beamtest`, `?debug`, `?cam` păstrează și ele scena clasică.
+if (!params.has('venue') && !['scene', 'beamtest', 'debug', 'cam'].some((k) => params.has(k))) {
+  params.set('venue', 'portal');
+  if (!params.has('lights')) params.set('lights', 'show');
+}
+if (params.get('venue') === 'none') params.delete('venue');
 const beamTest = BEAM_TESTS[params.get('beamtest')] ?? null;
 const sceneConfig = beamTest ? beamTest.config : mockSceneConfig;
 let qualityName = qualityFromParams(params); // ?quality > ?perf=2 > ?perf > medium (vezi beamProfiles.js)
