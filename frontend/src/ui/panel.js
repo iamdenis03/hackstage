@@ -15,6 +15,8 @@ import { createPromoSection } from '../promo/promoPanel.js';
 import { el as h, icon, popover, isTyping, fmtTime } from './dom.js';
 import { logoMark } from './logo.js';
 import { typewriterPlaceholder } from './typewriter.js';
+import { createExportDialog } from './exportDialog.js';
+import { EXPORT_SIZES } from '../engine/exportInterface.js';
 import '@fontsource/montserrat/500.css';
 import '@fontsource/montserrat/600.css';
 import '@fontsource/montserrat/800.css';
@@ -152,11 +154,6 @@ function mountPanel() {
     attachMenu, cachedList, bar);
   const offsetSlider = el('input', { type: 'range', min: '-150', max: '150', step: '5' });
   const offsetValue = el('span', { class: 'hs-muted' });
-  const exportBtn = el('button', { type: 'button' }, 'Exportă video');
-  const cancelBtn = el('button', { type: 'button', hidden: '' }, 'Anulează exportul');
-  const pngBtn = el('button', { type: 'button' }, 'Captură PNG');
-  const ascBtn = el('button', { type: 'button', title: 'USITT ASCII 3.0, se importă pe console (ex. ETC Eos)' }, 'Cue-uri consolă (.asc)');
-  const exportStatus = el('div', { class: 'hs-status' });
   const hideBtn = el('button', { type: 'button', title: 'Ascunde panoul (tasta U)' }, 'Ascunde · U');
   // Complexitatea luminilor: show-ul complet e Intens; nivelurile mai mici doar opresc straturi. Instantaneu, fără
   // regenerare; rămâne activ și în timpul exportului (se aplică imediat). main.js ascultă hs:complexity.
@@ -180,10 +177,20 @@ function mountPanel() {
       el('div', { class: 'hs-row' }, el('label', {}, 'Offset sincronizare'), offsetValue),
       offsetSlider),
     el('section', {}, el('label', {}, 'Complexitate lumini'), el('div', { class: 'hs-levels' }, ...levelBtns)),
-    el('section', {}, el('label', {}, 'Export'), exportBtn, cancelBtn, pngBtn, ascBtn, exportStatus),
   );
   panel.classList.add('ns-ui');
-  document.body.append(panel, buildBrand(), buildTransport(), dock);
+  const toastEl = h('div', { class: 'ns-toast ns-glass ns-ui', role: 'status', 'aria-live': 'polite', hidden: true });
+  const topRight = h('div', { class: 'ns-topright ns-ui' });
+  document.body.append(panel, buildBrand(), buildTransport(), topRight, toastEl, dock);
+  // Mesaj scurt în dreapta sus (rezultatul exportului, al capturii…). Ascunderea întârziată e UI, nu timing de show.
+  let toastTimer = 0;
+  function toast(text, isError = false) {
+    toastEl.textContent = text;
+    toastEl.classList.toggle('is-err', isError);
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, isError ? 9000 : 5000);
+  }
 
   // Bara de prompt: Enter / butonul de trimis = Generează; ideile se scriu singure cât bara e liberă.
   typewriterPlaceholder(promptBox);
@@ -236,12 +243,12 @@ function mountPanel() {
     trackInput.disabled = state.exporting || state.busy;
     // „melodie încărcată” = urcată din panou sau demo.mp3 deja decodat de main.js (după primul Play)
     const hasTrack = !!state.trackId || getTrackDuration() > 0;
-    exportBtn.disabled = state.exporting || state.busy || state.generating || !hasTrack; // un show nou ar schimba exportul din mers
-    cancelBtn.hidden = !state.exporting;
-    ascBtn.disabled = !state.show;
+    // un show nou ar schimba exportul din mers: video blocat cât se generează
+    exportUi?.refresh({ canVideo: !(state.exporting || state.busy || state.generating || !hasTrack), canAsc: !!state.show });
     promoSection?.refresh();
   }
-  let promoSection = null; // Show Promo, montată mai jos (după Export)
+  let promoSection = null; // Show Promo, montată mai jos, în fereastra de export (fila Teaser)
+  let exportUi = null;
 
   // --- 1. Poza ---
   photoInput.addEventListener('change', async () => {
@@ -428,12 +435,15 @@ function mountPanel() {
   window.addEventListener('keydown', blockKeys, true);
   const playBtn = document.getElementById('play');
 
-  // Un singur drum de export: video întreg (butonul de aici) sau teaser (Show Promo: segment + format).
-  async function runExport(opts, statusNode) {
+  // Un singur drum de export: video întreg (fila Video) sau teaser (fila Teaser, Show Promo: segment + format).
+  // Fereastra se închide la pornire (scena rămâne vizibilă); progresul e pe butonul din dreapta sus.
+  async function runExport(opts, statusNode = exportUi.status) {
     if (state.exporting) return;
     state.exporting = true;
     state.busy = true;
     if (playBtn) playBtn.disabled = true;
+    exportUi.setExporting(true);
+    exportUi.close();
     refreshButtons();
     const mime = pickMimeType();
     setStatus(statusNode, `pornesc exportul (${mime ?? 'fără MediaRecorder'})…`);
@@ -441,21 +451,27 @@ function mountPanel() {
       const r = await exportVideo({
         trackId: state.trackId ?? DEFAULT_TRACK_ID,
         ...opts,
-        onProgress: (sec, total) => setStatus(statusNode, `înregistrez ${fmt(sec)} / ${fmt(total)} · nu schimba tab-ul`),
+        onProgress: (sec, total) => {
+          setStatus(statusNode, `înregistrez ${fmt(sec)} / ${fmt(total)} · nu schimba tab-ul`);
+          exportUi.setProgress(sec, total);
+        },
       });
-      setStatus(statusNode, `salvat „${r.filename}” · ${(r.bytes / 1048576).toFixed(1)} MB · ${r.recordedSec.toFixed(1)} s înregistrate`);
+      const msg = `salvat „${r.filename}” · ${(r.bytes / 1048576).toFixed(1)} MB · ${r.recordedSec.toFixed(1)} s înregistrate`;
+      setStatus(statusNode, msg);
+      toast(msg);
     } catch (err) {
       console.error('export', err);
-      setStatus(statusNode, err.cancelled ? 'export anulat' : `export eșuat: ${err.message}`, !err.cancelled);
+      const msg = err.cancelled ? 'export anulat' : `export eșuat: ${err.message}`;
+      setStatus(statusNode, msg, !err.cancelled);
+      toast(msg, !err.cancelled);
     } finally {
       state.exporting = false;
       state.busy = false;
       if (playBtn) playBtn.disabled = false;
+      exportUi.setExporting(false);
       refreshButtons();
     }
   }
-  exportBtn.addEventListener('click', () => runExport({}, exportStatus));
-  cancelBtn.addEventListener('click', () => cancelExport());
 
   // --- Show Promo: artist + dată + loc + stil + avatar → teaser 9:16 / 16:9 (src/promo/) ---
   promoSection = createPromoSection({
@@ -469,28 +485,46 @@ function mountPanel() {
     exportTeaser: (opts, node) => runExport(opts, node),
     isBusy: () => state.busy || state.exporting || state.generating || !state.trackId,
   });
-  panel.append(promoSection.node);
+  exportUi = createExportDialog({
+    promoNode: promoSection.node,
+    getInfo: () => ({ durationSec: getTrackDuration(), mime: pickMimeType(), name: state.trackId ?? DEFAULT_TRACK_ID }),
+    onVideo: ({ format, camera }) => {
+      emit('hs:export-camera', { mode: camera }); // main.js: cinematică sau unghiul curent în timpul exportului
+      const tid = state.trackId ?? DEFAULT_TRACK_ID;
+      runExport(format === '9:16' ? { size: EXPORT_SIZES['9:16'], filename: `${tid}-9x16` } : {});
+    },
+    onCancel: () => cancelExport(),
+    onPng: () => exportPngNow(),
+    onAsc: () => exportAscNow(),
+  });
+  topRight.append(exportUi.button);
+  document.body.append(exportUi.overlay);
+  window.addEventListener('keydown', (e) => { // E = fereastra de export
+    if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'e' || e.key === 'E') exportUi.button.click();
+  });
   // Promptul presetului apare în caseta de prompt: se vede ce i-a cerut aplicația AI-ului.
   function promoBox(prompt) {
     promptBox.value = prompt;
     promptCount.textContent = `${prompt.length}/300`;
   }
 
-  pngBtn.addEventListener('click', async () => {
+  async function exportPngNow() {
+    exportUi.close(); // captura e după randare: fereastra nu apare în ea (canvas-ul nu conține DOM), dar așa se vede cadrul
     try {
       const r = await exportPng({ trackId: state.trackId ?? DEFAULT_TRACK_ID });
-      setStatus(exportStatus, `captură salvată „${r.filename}” · ${(r.bytes / 1024).toFixed(0)} KB`);
+      toast(`captură salvată „${r.filename}” · ${(r.bytes / 1024).toFixed(0)} KB`);
     } catch (err) {
-      setStatus(exportStatus, `captura PNG a eșuat: ${err.message}`, true);
+      toast(`captura PNG a eșuat: ${err.message}`, true);
     }
-  });
+  }
   // Cue sheet-ul = show-ul care rulează acum (ultimul hs:show: reguli, AI sau cache), nu cel din reguli
   // de pe backend. Show-ul mock de la pornire nu trece prin hs:show, deci butonul așteaptă o melodie.
   window.addEventListener('hs:show', (e) => {
     if (Array.isArray(e.detail?.cues)) state.show = e.detail;
     refreshButtons();
   });
-  ascBtn.addEventListener('click', () => {
+  function exportAscNow() {
     if (!state.show) return;
     try {
       const name = `${state.show.trackId ?? state.trackId ?? DEFAULT_TRACK_ID}-cues.asc`;
@@ -498,11 +532,11 @@ function mountPanel() {
       downloadBlob(new Blob([text], { type: 'text/plain' }), name);
       const gen = GENERATOR_LABEL[state.show.generator?.kind] ?? state.show.generator?.kind ?? '?';
       const n = (text.match(/\r\nCue /g) ?? []).length;
-      setStatus(exportStatus, `cue-uri salvate „${name}” · ${n} cue-uri de consolă · ${gen}`);
+      setStatus(exportUi.status, `cue-uri salvate „${name}” · ${n} cue-uri de consolă · ${gen}`);
     } catch (err) {
-      setStatus(exportStatus, `export .asc eșuat: ${err.message}`, true);
+      setStatus(exportUi.status, `export .asc eșuat: ${err.message}`, true);
     }
-  });
+  }
 
   // Butonul de export se activează și după primul Play pe demo.mp3 (main.js îl decodează atunci).
   window.addEventListener('pointerup', refreshButtons);

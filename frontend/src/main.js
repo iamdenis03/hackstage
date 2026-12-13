@@ -77,7 +77,10 @@ function setCinematic(on) {
 function cinematicClip() {
   if (camera.near !== 0.1 || camera.far !== 800) { camera.near = 0.1; camera.far = 800; camera.updateProjectionMatrix(); }
 }
-const cinematicActive = () => cinematic || (isExportMode() && params.get('cinematic') !== '0');
+// Camera în export (fereastra de export: hs:export-camera {mode}): cinematică implicit, sau unghiul de acum.
+let exportCamera = params.get('cinematic') === '0' ? 'current' : 'cinematic';
+window.addEventListener('hs:export-camera', (e) => { exportCamera = e.detail?.mode === 'current' ? 'current' : 'cinematic'; });
+const cinematicActive = () => cinematic || (isExportMode() && exportCamera === 'cinematic');
 // Camerele fixe (tastele 1–4): preiau imediat controlul manual.
 function setCamera(key) {
   const c = CAMERAS[key];
