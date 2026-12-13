@@ -66,8 +66,11 @@ const CAMERAS = {
 // Camera cinematică: implicit în vizualizarea show-ului și la export; nu în paginile de test/editor
 // (?beamtest, ?debug, ?bench) și nu dacă s-a cerut o cameră fixă (?cam). ?cinematic=0|1 forțează.
 const cine = createCinematicCamera();
+// Portal cu show (implicit): vederea `ref` e la 700 m, unde haze-ul (extincție 0,03/m) stinge complet fasciculele;
+// pornim cu camera cinematică (5–60 m). Cu `&view=` rămâne unghiul de inspecție cerut.
+const showVenue = params.get('lights') === 'show' && !params.has('view');
 let cinematic = params.get('cinematic') === '1' ||
-  (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam') && !params.has('venue'));
+  (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam') && (!params.has('venue') || showVenue));
 function setCinematic(on) {
   cinematic = !!on;
   // Pe venue, unghiurile fixe își pun singure fov-ul; resetul la 50° ar sări din cadrul cinematic.
@@ -91,7 +94,7 @@ function setCamera(key) {
   controls.update();
 }
 setCamera(params.get('cam') ?? 1);
-if (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam') && !params.has('venue')) setCinematic(true);
+if (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam') && (!params.has('venue') || showVenue)) setCinematic(true);
 controls.addEventListener('start', () => setCinematic(false)); // utilizatorul trage cu mouse-ul → manual
 // Zoom out cu mouse-ul: vederile venue fixează near/far în jurul distanței lor (far = dist + 250), iar în rest
 // far = 500–800 și ceața exp2 înghite tot peste ~300 m → ecran negru. Planurile urmează distanța camerei,
