@@ -13,7 +13,7 @@ const COLLAPSE_KEY = 'ns:railCollapsed';
  * @param {{trackStatus: HTMLElement, photoStatus: HTMLElement, pickTrack: () => void, pickPhoto: () => void,
  *   onPalette: (colors: string[]) => void, onBackdrop: (url: string|null) => void, onInspirations: (n: number, thumb: string|null) => void}} deps
  */
-export function createUploadsRail({ trackStatus, photoStatus, pickTrack, pickPhoto, onPalette, onBackdrop, onInspirations }) {
+export function createUploadsRail({ trackStatus, photoStatus, pickTrack, pickPhoto, onPalette, onBackdrop, onInspirations, onScreenVideo, onScreenMode }) {
   const inspo = []; // {url, colors}
   let backdropUrl = null;
 
@@ -72,6 +72,37 @@ export function createUploadsRail({ trackStatus, photoStatus, pickTrack, pickPho
   const bgCard = card('backdrop', 'landscape', 'Teren + cer', 'fundalul din spatele scenei',
     bgPreview, bgDrop, bgRemove);
 
+  // --- Ecrane: video (mp4) sau conținut generat din culorile show-ului ---
+  let videoUrl = null;
+  const videoInput = h('input', { type: 'file', accept: 'video/*', hidden: true });
+  const videoName = h('p', { class: 'ns-muted ns-card-note', hidden: true });
+  const videoRemove = h('button', { type: 'button', class: 'ns-btn ns-btn--sm', hidden: true }, icon('trash'), 'Scoate clipul');
+  const isVideo = (f) => f.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(f.name);
+  const videoDrop = drop('Urcă un clip (mp4)', (files) => setVideo(files[0]), isVideo);
+  videoDrop.addEventListener('click', () => videoInput.click());
+  videoInput.addEventListener('change', () => { if (videoInput.files?.[0]) setVideo(videoInput.files[0]); videoInput.value = ''; });
+  videoRemove.addEventListener('click', () => setVideo(null));
+  const modeSeg = h('div', { class: 'ns-seg', role: 'radiogroup', 'aria-label': 'Conținut ecrane' });
+  for (const [mode, label] of [['auto', 'Auto'], ['fluid', 'Fluid'], ['shapes', 'Forme'], ['ribbons', 'Panglici']]) {
+    const b = h('button', { type: 'button', class: mode === 'auto' ? 'is-on' : '', 'data-mode': mode }, label);
+    b.addEventListener('click', () => {
+      for (const x of modeSeg.children) x.classList.toggle('is-on', x === b);
+      onScreenMode?.(mode);
+    });
+    modeSeg.append(b);
+  }
+  const screenCard = card('screens', 'camera', 'Ecrane', 'clip sau generat din culorile luminilor',
+    videoName, videoDrop, videoRemove, h('p', { class: 'ns-muted ns-card-note' }, 'Fără clip:'), modeSeg);
+  function setVideo(file) {
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    videoUrl = file ? URL.createObjectURL(file) : null;
+    videoName.hidden = !file;
+    videoName.textContent = file ? `${file.name} · central întreg, lateralele mai strâns` : '';
+    videoRemove.hidden = !file;
+    screenCard.dot.classList.toggle('is-on', !!file);
+    onScreenVideo?.(videoUrl);
+  }
+
   // --- Poza scenei ---
   const photoNote = h('p', { class: 'ns-muted ns-card-note' });
   const photoDrop = drop('Alege poza scenei', (files) => api.photoFile?.(files[0]), isImage);
@@ -82,7 +113,7 @@ export function createUploadsRail({ trackStatus, photoStatus, pickTrack, pickPho
   const collapseBtn = h('button', { type: 'button', class: 'ns-icon-btn ns-rail-toggle', title: 'Restrânge', 'aria-label': 'Restrânge bara de upload-uri' }, icon('chevron'));
   const rail = h('aside', { class: 'ns-rail ns-glass ns-ui', 'aria-label': 'Upload-uri' },
     h('div', { class: 'ns-rail-head' }, h('p', { class: 'ns-label' }, 'Upload-uri'), collapseBtn),
-    track.node, inspoCard.node, bgCard.node, photo.node, inspoInput, backdropInput);
+    track.node, screenCard.node, inspoCard.node, bgCard.node, photo.node, inspoInput, backdropInput, videoInput);
   function setCollapsed(v) {
     rail.classList.toggle('is-collapsed', v);
     collapseBtn.title = v ? 'Deschide' : 'Restrânge';

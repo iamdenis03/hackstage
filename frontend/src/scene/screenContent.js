@@ -45,6 +45,10 @@ uniform vec3 uTint;
 uniform float uBrightness;
 uniform float uGain;
 uniform vec2 uSize;         // dimensiunea ecranului (m), pentru rama de module
+uniform sampler2D uVideo;   // clipul urcat de utilizator (VideoTexture)
+uniform float uVideoOn;     // 0 = conținut generativ, 1 = video
+uniform float uVideoAspect;
+uniform float uSide;        // 0 = ecran central, 1 = lateral stânga, -1 = lateral dreapta
 varying vec2 vWorld;
 varying vec2 vLocal;
 
@@ -129,10 +133,23 @@ vec3 styleColor(int s, vec2 p) {
   return ribbons(p);
 }
 
+// Video: „cover” pe fiecare ecran. Centralul arată tot cadrul; lateralele arată clipul mai strâns (zoom 1,4×),
+// și puțin mai stinse (neoglindite: textul din clip rămâne lizibil) (centralul rămâne punctul focal).
+vec3 videoColor() {
+  vec2 uv = vLocal / uSize + 0.5;
+  float side = abs(uSide);
+  float sa = uSize.x / uSize.y;
+  vec2 s = sa > uVideoAspect ? vec2(1.0, uVideoAspect / sa) : vec2(sa / uVideoAspect, 1.0);
+  s /= mix(1.0, 1.4, side);
+  uv = (uv - 0.5) * s + 0.5;
+  return texture2D(uVideo, uv).rgb * mix(1.0, 0.7, side);
+}
+
 void main() {
   vec2 p = (vWorld - uCenter) / uScale; // coordonate comune tuturor ecranelor
   vec3 col = styleColor(uStyleA, p);
   if (uMix > 0.001) col = mix(col, styleColor(uStyleB, p), uMix);
+  if (uVideoOn > 0.001) col = mix(col, videoColor() * 1.4, uVideoOn);
   // nuanța cue-ului: păstrează structura, mută culoarea spre tint
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   float tmax = max(uTint.r, max(uTint.g, uTint.b));
@@ -150,7 +167,8 @@ void main() {
   float seam = 1.0 - 0.18 * (1.0 - smoothstep(0.0, max(fwm.x, fwm.y) * 1.5 + 0.004, 0.5 - max(mod5.x, mod5.y)));
   col *= dotMask * seam;
   // luminanța finală sub pragul bloom-ului (1,6): ecranul nu înflorește peste tot cadrul
-  gl_FragColor = vec4(min(col * uBrightness * uGain, vec3(1.45)) + vec3(0.0025), 1.0);
+  float bright = max(uBrightness, 0.55 * uVideoOn); // clipul nu dispare în secțiunile cu ecranele stinse
+  gl_FragColor = vec4(min(col * bright * uGain, vec3(1.45)) + vec3(0.0025), 1.0);
   #include <fog_fragment>
 }`;
 
@@ -170,11 +188,20 @@ export function createScreenContent(sceneConfig) {
     uPal2: { value: new THREE.Color(pal.accent ?? '#ffffff') },
     uCenter: { value: new THREE.Vector2((minX + maxX) / 2, (minY + maxY) / 2) },
     uScale: { value: Math.max(1, (maxX - minX) / 2) },
+    uVideo: { value: null }, uVideoOn: { value: 0 }, uVideoAspect: { value: 16 / 9 },
   };
+  let forcedStyle = -1; // -1 = după secțiune; 0 fluid, 1 forme, 2 panglici (ales din interfață)
   // secundarul aproape negru (ex. #1a1a1a) ar face gradientul plat: îl ridicăm puțin spre primar
   if (shared.uPal1.value.getHSL({}).l < 0.05) shared.uPal1.value.copy(shared.uPal0.value).multiplyScalar(0.18);
 
   const materials = [];
+  const cx = (minX + maxX) / 2;
+  // central = rolul center/wall sau ecranul care acoperă mijlocul; altfel lateral după x (x mare = stânga publicului)
+  function sideOf(item) {
+    if (item.role === 'center' || item.role === 'wall' || items.length === 1) return 0;
+    if (Math.abs(item.position[0] - cx) < item.size[0] / 2) return 0;
+    return item.position[0] > cx ? 1 : -1;
+  }
   function makeMaterial(item) {
     const m = new THREE.ShaderMaterial({
       vertexShader, fragmentShader, fog: true, side: THREE.DoubleSide,
@@ -182,6 +209,7 @@ export function createScreenContent(sceneConfig) {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...shared,
         uTint: { value: new THREE.Color(1, 1, 1) }, uBrightness: { value: 0 }, uGain: { value: 0.9 },
         uSize: { value: new THREE.Vector2(item.size[0], item.size[1]) },
+        uSide: { value: sideOf(item) },
       },
     });
     materials.push(m);
@@ -244,7 +272,9 @@ export function createScreenContent(sceneConfig) {
     const prev = si > 0 ? styleOf(sections[si - 1], si - 1) : cur;
     const fade = FADE_BEATS * beatLen;
     const since = sec ? t - sec.start : Infinity;
-    if (si > 0 && since < fade && prev !== cur) {
+    if (forcedStyle >= 0) {
+      u.uStyleA.value = forcedStyle; u.uStyleB.value = forcedStyle; u.uMix.value = 0;
+    } else if (si > 0 && since < fade && prev !== cur) {
       const x = Math.max(0, since / fade);
       u.uStyleA.value = prev; u.uStyleB.value = cur; u.uMix.value = x * x * (3 - 2 * x);
     } else {
@@ -255,7 +285,16 @@ export function createScreenContent(sceneConfig) {
     u.uEnergy.value = e === null ? lvl : THREE.MathUtils.clamp(0.5 * e + 0.5 * lvl, 0, 1);
     const sA = STYLE_AVG[u.uStyleA.value], sB = STYLE_AVG[u.uStyleB.value];
     avgLum = (sA + (sB - sA) * u.uMix.value) * (0.7 + 0.6 * u.uEnergy.value);
+    if (u.uVideoOn.value > 0) avgLum = avgLum * (1 - u.uVideoOn.value) + 0.3 * u.uVideoOn.value;
   }
+
+  // Media de pe ecrane (din interfață): texture = VideoTexture sau null; mode = 'auto' | 'fluid' | 'shapes' | 'ribbons'.
+  function setVideo(texture, aspect = 16 / 9) {
+    shared.uVideo.value = texture;
+    shared.uVideoOn.value = texture ? 1 : 0;
+    shared.uVideoAspect.value = aspect || 16 / 9;
+  }
+  function setMode(mode) { forcedStyle = { fluid: 0, shapes: 1, ribbons: 2 }[mode] ?? -1; }
 
   // culoarea medie afișată de un ecran (liniar), pentru lumina lui pe scenă
   function averageColor(material, out = avgColor) {
@@ -269,5 +308,5 @@ export function createScreenContent(sceneConfig) {
     return out.multiplyScalar(avgLum * material.uniforms.uBrightness.value * material.uniforms.uGain.value / Math.max(0.05, lum));
   }
 
-  return { makeMaterial, setShow, update, averageColor, materials, shared };
+  return { makeMaterial, setShow, update, averageColor, setVideo, setMode, materials, shared };
 }

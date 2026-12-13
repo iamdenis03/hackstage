@@ -10,6 +10,7 @@ import {
 } from './engine/audioEngine.js';
 import { registerRenderTarget, afterRender, isExportMode } from './engine/exportInterface.js';
 import { buildScene } from './scene/buildScene.js';
+import { createScreenContent } from './scene/screenContent.js';
 import { VolumetricPass, NO_DEPTH_LAYER } from './scene/VolumetricPass.js';
 import { FloorReflection } from './scene/floorReflection.js';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
@@ -92,6 +93,21 @@ function setCamera(key) {
 setCamera(params.get('cam') ?? 1);
 if (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam') && !params.has('venue')) setCinematic(true);
 controls.addEventListener('start', () => setCinematic(false)); // utilizatorul trage cu mouse-ul → manual
+// Zoom out cu mouse-ul: vederile venue fixează near/far în jurul distanței lor (far = dist + 250), iar în rest
+// far = 500–800 și ceața exp2 înghite tot peste ~300 m → ecran negru. Planurile urmează distanța camerei,
+// iar zoom-ul are o limită (scena rămâne în cadru).
+controls.minDistance = 2;
+controls.maxDistance = 900;
+controls.addEventListener('change', () => {
+  if (cinematicActive()) return;
+  const d = camera.position.distanceTo(controls.target);
+  const near = Math.max(0.1, d - 150);
+  const far = d + 300;
+  if (near < camera.near || near > camera.near * 2 || far > camera.far || far < camera.far * 0.5) {
+    camera.near = near; camera.far = far; camera.updateProjectionMatrix();
+  }
+  if (scene.fog) scene.fog.density = d > 120 ? 0.006 * 120 / d : 0.006; // ceața nu înnegrește scena de departe
+});
 
 // Scenă dedicată (`?venue=portal`): rig-ul ei (104 corpuri) intră în același motor, ca scenă „bare”
 // (fără podea/structură generată; arhitectura o aduce src/venue). Fasciculele aprinse rămân max 24.
@@ -127,6 +143,10 @@ function reportError(source, message) {
 }
 let player = null;
 let currentShow = null;
+let venueScreenContent = null; // ecranele LED ale scenei Portal (vezi venueScreens mai jos)
+let screenVideo = null; // clipul de pe ecrane (hs:screen-video)
+let screenVideoTex = null;
+let screenMode = 'auto';
 let showGeneration = 0;
 let lab = null; // laboratorul de efecte (?debug=effects)
 function loadShow(show) {
@@ -139,6 +159,7 @@ function loadShow(show) {
   lab?.reset();
   player = createCuePlayer(show, sceneApi, playerOptions());
   sceneApi.screenContent.setShow(show);
+  venueScreenContent?.setShow(show);
   cine.setShow(show);
   showGeneration += 1;
   window.__hs.player = player;
@@ -217,6 +238,7 @@ function loadScene(cfg) {
   envMap = buildNightEnvironment(renderer, cfg.palette);
   sceneApi.setEnvironment(envMap.texture);
   window.__hs.sceneApi = sceneApi;
+  applyScreenMedia();
   cine.setScene(sceneApi);
   atmosphere.hazeDensity = cfg.haze?.density ?? atmosphere.hazeDensity;
   volumetricPass.setBeams(sceneApi.beams);
@@ -304,6 +326,28 @@ window.addEventListener('hs:quality', (e) => {
 // Scenă dedicată (`?venue=portal`, `&view=ref|front|elevated|threeq|side|rear|portal|wings|truss`): vezi src/venue/.
 const venue = venueName ? setupVenue(venueName, { scene, renderer, camera, controls, lights: venueLights }) : null;
 if (venue) { venue.setView(params.get('view') ?? 'ref'); window.__hs.venue = venue; }
+// Ecranele LED ale Portal-ului (inel = central, aripi = laterale, booth): același conținut ca ecranele scenei
+// clasice (generativ din paleta show-ului, pe beat, sau clipul urcat), în locul materialului LED stins.
+if (venue?.stage?.screens?.length) {
+  scene.updateMatrixWorld(true);
+  const size = new THREE.Vector3();
+  const pos = new THREE.Vector3();
+  const items = venue.stage.screens.map((m) => {
+    m.geometry.computeBoundingBox();
+    m.geometry.boundingBox.getSize(size);
+    m.getWorldPosition(pos);
+    return { id: m.name, role: m.name === 'screen-portal' ? 'center' : 'side', position: pos.toArray(), size: [Math.max(size.x, 0.1), Math.max(size.y, 0.1)], mesh: m };
+  });
+  venueScreenContent = createScreenContent({ screens: { items }, palette: startConfig.palette });
+  for (const it of items) {
+    const mat = venueScreenContent.makeMaterial(it);
+    mat.uniforms.uBrightness.value = it.role === 'center' ? 0.9 : 0.7;
+    mat.uniforms.uGain.value = 1.5;
+    it.mesh.material = mat;
+  }
+  if (currentShow) venueScreenContent.setShow(currentShow);
+  applyScreenMedia();
+}
 
 // Presetările de cameră din interfață (hs:camera {preset, apply}): se aplică la alegere (apply) și la fiecare Play.
 // 'free' = nu atinge camera. Pe venue, unghiurile fixe sunt vederi din venue.js; pe scena clasică, camerele 1–4.
@@ -324,6 +368,35 @@ window.addEventListener('hs:camera', (e) => {
 Object.assign(window.__hs, { applyCameraPreset });
 applyAtmosphere();
 applyQuality(qualityName);
+
+// Media ecranelor din interfață: hs:screen-video {url|null} (mp4 local, rămâne în browser) și
+// hs:screen-mode {mode: auto|fluid|shapes|ribbons}. Clipul e mut și în buclă: sunetul vine doar din melodie.
+// Nu e sincronizat cadru cu cadru cu melodia (merge în timp real, și în export).
+function applyScreenMedia() {
+  const aspect = screenVideo ? screenVideo.videoWidth / screenVideo.videoHeight : 16 / 9;
+  for (const c of [sceneApi.screenContent, venueScreenContent]) {
+    if (!c) continue;
+    c.setVideo(screenVideoTex, aspect);
+    c.setMode(screenMode);
+  }
+}
+window.addEventListener('hs:screen-video', (e) => {
+  const url = e.detail?.url;
+  if (screenVideo) { screenVideo.pause(); screenVideo.removeAttribute('src'); screenVideo.load(); }
+  screenVideoTex?.dispose();
+  screenVideo = null; screenVideoTex = null;
+  if (!url) { applyScreenMedia(); return; }
+  const v = document.createElement('video');
+  v.src = url; v.muted = true; v.loop = true; v.playsInline = true; v.crossOrigin = 'anonymous';
+  v.addEventListener('loadedmetadata', () => {
+    screenVideo = v;
+    screenVideoTex = new THREE.VideoTexture(v);
+    screenVideoTex.colorSpace = THREE.SRGBColorSpace;
+    applyScreenMedia();
+    v.play().catch(() => {});
+  }, { once: true });
+});
+window.addEventListener('hs:screen-mode', (e) => { screenMode = e.detail?.mode ?? 'auto'; applyScreenMedia(); });
 
 // Fundalul scenei (teren + cer) din interfață: hs:backdrop {url|null}. Doar în front-end (contractul nu are fundal):
 // scene.background cu imaginea, încadrată „cover” pe raportul canvas-ului (și în export), estompată ca să nu
@@ -598,6 +671,7 @@ function frame(now) {
   if (venue && player) venueBeamPreference(songT);
   testAnimate?.(t, sceneApi);
   sceneApi.updateScreens(songT); // conținutul ecranelor: același timp ca luminile
+  venueScreenContent?.update(songT);
   sceneApi.beams.update(t, atmosphere);
   renderer.getDrawingBufferSize(drawSize);
   if (drawSize.x !== reflSize.x || drawSize.y !== reflSize.y) { reflSize.copy(drawSize); floorReflection.setSize(drawSize.x, drawSize.y); }

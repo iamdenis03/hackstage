@@ -174,6 +174,11 @@ function mountPanel() {
       toast(url ? 'fundal nou în spatele scenei' : 'fundalul a fost scos');
     },
     onInspirations: (n, thumb) => { state.inspo = { n, thumb }; renderChips(); },
+    onScreenVideo: (url) => {
+      emit('hs:screen-video', { url }); // main.js: clipul pe ecranele LED (doar front-end)
+      toast(url ? 'clipul rulează pe ecrane' : 'ecranele revin la conținutul generat');
+    },
+    onScreenMode: (mode) => emit('hs:screen-mode', { mode }),
   });
   rail.trackFile = (file) => uploadTrack(file);
   rail.photoFile = (file) => uploadPhoto(file);

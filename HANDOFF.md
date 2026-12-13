@@ -65,6 +65,7 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - `backend/media/` se creează la pornirea serverului și e în `.gitignore` (fișierele audio de test nu intră în repo: au drepturi de autor). `backend/cache/` se creează la prima analiză (încă neurmărit de git: pentru al doilea laptop, copiază-l pe stick împreună cu `backend/media/`).
 
 ## Ce am aflat testând
+- (Ecrane video) Cardul „Ecrane” din bara de upload-uri: mp4 pe ecranele LED (Portal: inel = central întreg, aripi/booth = laterale mai strâns; scena clasică: aceleași ecrane din config) sau, fără clip, Auto/Fluid/Forme/Panglici din paleta show-ului. Verificat în browser cu un clip sintetic webm. Zoom out negru: vederile venue fixau near/far (far = dist + 250); acum near/far urmează distanța camerei, zoom max 900 m.
 - (UI Next Stage, 13 dec) Camera cinematică pe portal: vizualizarea `ref` lasă `camera.near` ≈ 580 m, care ar tăia scena din cadrele apropiate. Acum cadrele cinematice pun near 0,1 / far 800. Exportul complet de 64 s din Chromium headless (SwiftShader) a dat 1280×720 cu sunet, 63,9 s, cu portalul vizibil în cadre; pe GPU real neverificat.
 - (UI Next Stage) Amsterdam Two (din styleguide) n-are ă ș ț: o folosim doar pentru cuvinte fără diacritice („by DART”, „Export”). Preloader-ul folosește `performance.now()` de la primul cadru: dacă scena 3D blochează la pornire (compilare shadere), animația nu sare peste puncte.
 - (UI Next Stage) Pe portal `hs:scene` e ignorat, deci poza de scenă e blocată vizibil, cu link spre scena clasică; „Inspirații” rămân în browser (fără endpoint), dau doar culori în prompt.
@@ -154,6 +155,7 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 - Look-ul nou (podea, truss, ecrane procedurale, cameră cinematică) a venit pe main odată cu T5; `main.js` s-a îmbinat cu stratul Show Promo necomis (camera promo are prioritate față de cea cinematică).
 
 ## Neverificat (de bifat de om)
+- [ ] Ecrane video: un mp4 real (1080p) pe Portal, fluent și luminozitate ok; clipul NU e sincronizat cu melodia și în export merge în timp real (de văzut cu ochii în video-ul exportat).
 - [ ] **Geometrie:** rulat cu cheia reală pe bpstage și HALO (`curl.exe -F "file=@poza.jpg" -F "mode=geometry" http://localhost:8000/api/scene-from-photo`): latența, `iterations`, `status`; suprapunerile `overlay-0..n.png` privite — ultima e mai bună decât prima? Regula din spec: dacă nu ajută pe ≥ 2 din 3 poze → `HS_GEOM_ITER=0`.
 - [ ] **Geometrie:** prompturile de detectare și de corectură NU au fost încercate pe un model real (doar client fals). Coordonatele pot ieși mult pe lângă; fallback-ul pe preset e verificat doar în teste.
 - [ ] **Geometrie:** scena în browser după integrarea lui Teodor (nimic nu plutește, FPS apropiat de preset).
