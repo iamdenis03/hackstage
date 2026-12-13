@@ -28,7 +28,8 @@ import '@fontsource/montserrat/900.css';
 import './theme.css';
 import './ui.css';
 
-const API = (import.meta.env.VITE_API_BASE || 'http://localhost:8000').replace(/\/+$/, '');
+// Dev (npm run dev): back-end-ul local. Build (Vercel): back-end-ul de pe Render. VITE_API_BASE le suprascrie pe amândouă.
+const API = (import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? 'http://localhost:8000' : 'https://hackstage-02b4.onrender.com')).replace(/\/+$/, '');
 const DEFAULT_SCENE_ID = 'halo-demo'; // sceneId-ul mock-ului; backend-ul cade pe paleta implicită dacă nu are scena
 const GENERATOR_LABEL = { llm: 'AI', rules: 'reguli', cache: 'cache' };
 const FALLBACK_TEXT = {
