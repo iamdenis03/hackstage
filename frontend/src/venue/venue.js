@@ -122,10 +122,14 @@ export function setupVenue(name, ctx) {
     controls.update();
   }
 
+  // Fundal din interfață (teren + cer, scene.background în main.js): peretele închis din spatele scenei l-ar acoperi.
+  function setBackdrop(on) { wall.visible = !on; }
+
   return {
     stage,
     views: Object.keys(VIEWS),
     setView,
+    setBackdrop,
     applyOverrides,
     lights: lightsMode,
     tests: RIG_TESTS,

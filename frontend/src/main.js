@@ -325,6 +325,44 @@ Object.assign(window.__hs, { applyCameraPreset });
 applyAtmosphere();
 applyQuality(qualityName);
 
+// Fundalul scenei (teren + cer) din interfață: hs:backdrop {url|null}. Doar în front-end (contractul nu are fundal):
+// scene.background cu imaginea, încadrată „cover” pe raportul canvas-ului (și în export), estompată ca să nu
+// concureze cu luminile. Pe venue, peretele închis din spate se ascunde cât e pus un fundal.
+const backdropLoader = new THREE.TextureLoader();
+let backdrop = null;
+let backdropAspect = 0;
+let plainBackground = null;
+function fitBackdrop(aspect) {
+  if (!backdrop?.image || aspect === backdropAspect) return;
+  backdropAspect = aspect;
+  const ia = backdrop.image.width / backdrop.image.height;
+  backdrop.repeat.set(1, 1);
+  backdrop.offset.set(0, 0);
+  if (ia > aspect) { backdrop.repeat.x = aspect / ia; backdrop.offset.x = (1 - backdrop.repeat.x) / 2; }
+  else { backdrop.repeat.y = ia / aspect; backdrop.offset.y = (1 - backdrop.repeat.y) / 2; }
+}
+window.addEventListener('hs:backdrop', (e) => {
+  const url = e.detail?.url;
+  if (plainBackground === null) plainBackground = scene.background;
+  if (!url) {
+    backdrop?.dispose();
+    backdrop = null;
+    scene.background = plainBackground;
+    scene.backgroundIntensity = 1;
+    venue?.setBackdrop(false);
+    return;
+  }
+  backdropLoader.load(url, (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    backdrop?.dispose();
+    backdrop = tex;
+    backdropAspect = 0;
+    scene.background = tex;
+    scene.backgroundIntensity = 0.45;
+    venue?.setBackdrop(true);
+  }, undefined, () => reportError('scene', 'nu pot citi imaginea de fundal'));
+});
+
 window.addEventListener('resize', () => {
   if (isExportMode()) return; // exportul ține 1280×720 fix
   const w = window.innerWidth;
@@ -563,6 +601,7 @@ function frame(now) {
   sceneApi.beams.update(t, atmosphere);
   renderer.getDrawingBufferSize(drawSize);
   if (drawSize.x !== reflSize.x || drawSize.y !== reflSize.y) { reflSize.copy(drawSize); floorReflection.setSize(drawSize.x, drawSize.y); }
+  if (backdrop) fitBackdrop(drawSize.x / drawSize.y);
   bench?.beforeRender();
   floorReflection.render(renderer, scene, camera); // înainte de scenă: podeaua citește textura în același cadru
   composer.render();

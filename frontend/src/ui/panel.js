@@ -1,4 +1,5 @@
-// Panoul lateral de upload + prompt (D5). Doar DOM + fetch, fără framework.
+// Interfața Next Stage peste scenă (D5, refăcută pentru demo): brand stânga sus, Play + preset de cameră sus,
+// Export + setări dreapta sus, upload-uri în dreapta (ui/uploads.js), bara de prompt jos. Doar DOM + fetch.
 // Emite pe window:
 //   'hs:scene' {detail: sceneConfig}
 //   'hs:track' {detail: {trackId, audioUrl}}   — înainte de primul 'hs:show' pentru melodia nouă
@@ -7,7 +8,8 @@
 // Ascultă 'hs:error' {detail: {source: 'track' | 'scene' | 'show', message}} (emis de main.js) și îl afișează.
 // Se montează singur la import (`import './ui/panel.js'` în main.js).
 // Demo fără dialog de fișiere: ?track=<trackId>&scene=<sceneId> încarcă melodia și scena din cache-ul backend-ului.
-// Tasta U ascunde / arată panoul (pentru peretele LED).
+// Tasta U ascunde / arată toată interfața (pentru peretele LED). Emite și 'hs:camera', 'hs:quality',
+// 'hs:export-camera', 'hs:backdrop' (ascultate de main.js).
 import { setUserOffsetMs, getUserOffsetMs, getTrackDuration, getPlaybackPosition } from '../engine/audioEngine.js';
 import { exportVideo, exportPng, cancelExport, pickMimeType, downloadBlob } from '../export/recorder.js';
 import { usittAscii } from '../export/cuesheet.js';
@@ -17,6 +19,7 @@ import { logoMark } from './logo.js';
 import { typewriterPlaceholder } from './typewriter.js';
 import { createExportDialog } from './exportDialog.js';
 import { EXPORT_SIZES } from '../engine/exportInterface.js';
+import { createUploadsRail } from './uploads.js';
 import '@fontsource/montserrat/500.css';
 import '@fontsource/montserrat/600.css';
 import '@fontsource/montserrat/800.css';
@@ -48,6 +51,7 @@ const CAMERA_PRESETS = [
 const clampOffset = (ms) => Math.max(-150, Math.min(150, Math.round(ms)));
 
 const DEFAULT_TRACK_ID = 'demo'; // public/demo.mp3, încărcat de main.js la primul Play
+const params0 = new URLSearchParams(location.search);
 const state = {
   trackId: null, sceneId: DEFAULT_SCENE_ID, busy: false, exporting: false, show: null,
   rulesShow: null,       // show-ul din reguli al melodiei (butonul de comparație „fără AI”)
@@ -56,43 +60,6 @@ const state = {
   cachedInfo: new Map(), // prompt → {latencyMs, model} ale generării AI originale
 };
 
-const CSS = `
-#hs-panel { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 300px; z-index: 20; overflow-y: auto;
-  box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; gap: 12px;
-  background: rgba(10, 12, 18, 0.85); border: 1px solid #2a2f3a; border-radius: 8px;
-  font: 13px/1.35 system-ui, sans-serif; color: #cfd3dc; }
-#hs-panel h2 { margin: 0; font-size: 14px; letter-spacing: 0.04em; }
-#hs-panel section { display: flex; flex-direction: column; gap: 6px; }
-#hs-panel label { font-weight: 600; }
-#hs-panel input[type=file] { font: inherit; color: inherit; max-width: 100%; }
-#hs-panel textarea { font: inherit; resize: vertical; min-height: 64px; background: #11141b; color: inherit;
-  border: 1px solid #2a2f3a; border-radius: 4px; padding: 6px; }
-#hs-panel button { font: inherit; padding: 6px 10px; cursor: pointer; border-radius: 4px;
-  border: 1px solid #3a4150; background: #1b2030; color: inherit; text-align: left; }
-#hs-panel button:disabled { opacity: 0.45; cursor: default; }
-#hs-panel .hs-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-#hs-panel .hs-muted { color: #8a90a0; font-size: 12px; }
-#hs-panel .hs-status { min-height: 1em; font-size: 12px; color: #8a90a0; }
-#hs-panel .hs-status.err { color: #ff7a7a; }
-#hs-panel .hs-cached { display: flex; flex-direction: column; gap: 4px; }
-#hs-panel .hs-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-weight: 700; font-size: 12px;
-  background: #2a2f3a; }
-#hs-panel .hs-badge.llm { background: #5b3df5; color: #fff; }
-#hs-panel .hs-badge.rules { background: #8a6d1f; color: #fff; }
-#hs-panel .hs-badge.cache { background: #1f7a4d; color: #fff; }
-#hs-panel .hs-head { display: flex; justify-content: space-between; align-items: center; }
-#hs-panel .hs-head button { padding: 2px 8px; font-size: 12px; }
-#hs-panel button.hs-rules { border-style: dashed; }
-#hs-panel[hidden] { display: none; }
-#hs-panel .hs-levels { display: flex; gap: 4px; }
-#hs-panel .hs-levels button { flex: 1; text-align: center; }
-#hs-panel .hs-levels button.on { background: #5b3df5; border-color: #5b3df5; color: #fff; }
-#hs-panel input[type=text], #hs-panel input[type=date], #hs-panel input[type=number], #hs-panel select {
-  font: inherit; background: #11141b; color: inherit; border: 1px solid #2a2f3a; border-radius: 4px; padding: 4px 6px; }
-#hs-panel input[type=number] { width: 90px; }
-#hs-panel .hs-check { font-weight: 400; display: flex; gap: 6px; align-items: center; }
-#hs-panel .hs-promo { border-top: 1px solid #2a2f3a; padding-top: 10px; }
-`;
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -129,13 +96,12 @@ async function api(path, options) {
 }
 
 function mountPanel() {
-  if (document.getElementById('hs-panel')) return;
-  document.head.append(el('style', {}, CSS));
+  if (document.querySelector('.ns-dock')) return;
 
-  const photoInput = el('input', { type: 'file', accept: 'image/*' });
-  const photoStatus = el('div', { class: 'hs-status' });
-  const trackInput = el('input', { type: 'file', accept: '.mp3,.wav,.ogg,.flac,audio/*' });
-  const trackStatus = el('div', { class: 'hs-status' });
+  const photoInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
+  const photoStatus = h('div', { class: 'ns-status' });
+  const trackInput = h('input', { type: 'file', accept: '.mp3,.wav,.ogg,.flac,audio/*', hidden: true });
+  const trackStatus = h('div', { class: 'ns-status' }, 'Încarcă melodia show-ului: o analizăm pe beat-uri și secțiuni.');
   // --- Dock de prompt (jos): bară lungă, idei care se scriu singure, buton de trimis, prompturi salvate ---
   const promptBox = h('input', { type: 'text', maxlength: '300', 'aria-label': 'Promptul show-ului', autocomplete: 'off', spellcheck: 'false' });
   const promptCount = h('span', { class: 'ns-count', hidden: true }, '0/300');
@@ -194,15 +160,27 @@ function mountPanel() {
       h('dl', {}, ...KEYS.flatMap(([k, d]) => [h('dt', {}, k), h('dd', {}, d)]))));
   const settings = popover(settingsBtn, settingsPanel, { onOpen: () => markQuality() });
 
-  const panel = el('aside', { id: 'hs-panel' },
-    el('div', { class: 'hs-head' }, el('h2', {}, 'Hackstage')),
-    el('section', {}, el('label', {}, '1. Poza scenei'), photoInput, photoStatus),
-    el('section', {}, el('label', {}, '2. Melodia'), trackInput, trackStatus),
-  );
-  panel.classList.add('ns-ui');
+  // --- Upload-uri (dreapta): melodie, inspirații, teren + cer, poza scenei ---
+  const rail = createUploadsRail({
+    trackStatus,
+    photoStatus,
+    pickTrack: () => trackInput.click(),
+    pickPhoto: () => photoInput.click(),
+    onPalette: (colors) => addToPrompt(`culori din inspirație: ${colors.join(', ')}`),
+    onBackdrop: (url) => {
+      emit('hs:backdrop', { url }); // main.js: imaginea din spatele scenei (doar front-end, intră și în export)
+      toast(url ? 'fundal nou în spatele scenei' : 'fundalul a fost scos');
+    },
+    onInspirations: (n, thumb) => { state.inspo = { n, thumb }; renderChips(); },
+  });
+  rail.trackFile = (file) => uploadTrack(file);
+  rail.photoFile = (file) => uploadPhoto(file);
+  // main.js pune window.__hs.venue după importul panoului: starea Portal se citește într-un microtask.
+  rail.setVenue(params0.get('venue') !== 'none' && !['scene', 'beamtest', 'debug', 'cam'].some((k) => params0.has(k)));
+  queueMicrotask(() => rail.setVenue(!!window.__hs?.venue));
   const toastEl = h('div', { class: 'ns-toast ns-glass ns-ui', role: 'status', 'aria-live': 'polite', hidden: true });
   const topRight = h('div', { class: 'ns-topright ns-ui' }, settingsBtn, settingsPanel);
-  document.body.append(panel, buildBrand(), buildTransport(), topRight, toastEl, dock);
+  document.body.append(buildBrand(), buildTransport(), topRight, rail.node, toastEl, dock, photoInput, trackInput);
   // Mesaj scurt în dreapta sus (rezultatul exportului, al capturii…). Ascunderea întârziată e UI, nu timing de show.
   let toastTimer = 0;
   function toast(text, isError = false) {
@@ -221,10 +199,43 @@ function mountPanel() {
   });
   const savedMenu = popover(savedBtn, cachedList);
   const attach = popover(attachBtn, attachMenu);
+  const photoMenuItem = h('button', { type: 'button', role: 'menuitem', onclick: () => { attach.close(); rail.open(); if (!window.__hs?.venue) photoInput.click(); } },
+    icon('stage'), 'Poza scenei', h('span', { class: 'ns-menu-sub' }, 'doar pe scena clasică'));
   attachMenu.append(
     h('div', { class: 'ns-menu-title ns-label' }, 'Atașează'),
     h('button', { type: 'button', role: 'menuitem', onclick: () => { attach.close(); trackInput.click(); } }, icon('music'), 'Melodie', h('span', { class: 'ns-menu-sub' }, 'mp3 · wav · ogg · flac')),
+    h('button', { type: 'button', role: 'menuitem', onclick: () => { attach.close(); rail.open(); rail.node.querySelector('[data-k="inspo"] .ns-drop')?.click(); } }, icon('image'), 'Inspirații', h('span', { class: 'ns-menu-sub' }, 'culori pentru prompt')),
+    h('button', { type: 'button', role: 'menuitem', onclick: () => { attach.close(); rail.open(); rail.node.querySelector('[data-k="backdrop"] .ns-drop')?.click(); } }, icon('landscape'), 'Teren + cer', h('span', { class: 'ns-menu-sub' }, 'fundalul scenei')),
+    photoMenuItem,
   );
+  // Fișiere trase oriunde peste aplicație: audio → melodie, imagine → inspirație.
+  window.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); bar.classList.add('is-drop'); } });
+  window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) bar.classList.remove('is-drop'); });
+  window.addEventListener('drop', (e) => {
+    bar.classList.remove('is-drop');
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!files.length) return;
+    e.preventDefault();
+    const audio = files.find((f) => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|flac)$/i.test(f.name));
+    if (audio) uploadTrack(audio);
+    const images = files.filter((f) => f.type.startsWith('image/'));
+    if (images.length) { rail.open(); rail.addInspirations(images); }
+  });
+
+  function addToPrompt(text) {
+    const cur = promptBox.value.trim();
+    const next = cur ? `${cur}; ${text}` : text;
+    promptBox.value = next.slice(0, 300);
+    promptBox.dispatchEvent(new Event('input'));
+    promptBox.focus();
+  }
+  // Chip-urile din bară: ce e atașat acum (melodia, inspirațiile). Click = deschide bara de upload-uri.
+  function renderChips() {
+    const list = [];
+    if (state.trackLabel) list.push(h('button', { type: 'button', class: 'ns-chip', title: state.trackLabel, onclick: () => rail.open() }, icon('music'), h('span', {}, state.trackLabel)));
+    if (state.inspo?.n) list.push(h('button', { type: 'button', class: 'ns-chip', title: 'Inspirații', onclick: () => rail.open() }, h('img', { src: state.inspo.thumb, alt: '' }), h('span', {}, `${state.inspo.n} inspirați${state.inspo.n === 1 ? 'e' : 'i'}`)));
+    chips.replaceChildren(...list);
+  }
 
   function setStatus(node, text, isError = false) {
     node.textContent = text;
@@ -262,6 +273,7 @@ function mountPanel() {
     for (const b of cachedList.querySelectorAll('button')) b.disabled = !canGenerate;
     photoInput.disabled = state.exporting;
     trackInput.disabled = state.exporting || state.busy;
+    rail.setBusy({ exporting: state.exporting, trackBusy: state.busy });
     // „melodie încărcată” = urcată din panou sau demo.mp3 deja decodat de main.js (după primul Play)
     const hasTrack = !!state.trackId || getTrackDuration() > 0;
     // un show nou ar schimba exportul din mers: video blocat cât se generează
@@ -271,10 +283,14 @@ function mountPanel() {
   let promoSection = null; // Show Promo, montată mai jos, în fereastra de export (fila Teaser)
   let exportUi = null;
 
-  // --- 1. Poza ---
-  photoInput.addEventListener('change', async () => {
+  // --- 1. Poza (doar pe scena clasică; pe Portal cardul explică de ce nu are efect) ---
+  photoInput.addEventListener('change', () => {
     const file = photoInput.files?.[0];
-    if (!file) return;
+    photoInput.value = '';
+    if (file) uploadPhoto(file);
+  });
+  async function uploadPhoto(file) {
+    if (window.__hs?.venue || state.exporting) return;
     setStatus(photoStatus, 'se analizează poza…');
     const form = new FormData();
     form.append('file', file);
@@ -284,15 +300,20 @@ function mountPanel() {
       emit('hs:scene', sceneConfig);
       showGenerator(meta?.generator, meta);
       setStatus(photoStatus, `scena „${sceneConfig.sceneId}” (${sceneConfig.stageType})`);
+      rail.setPhotoLoaded(true);
     } catch (err) {
       setStatus(photoStatus, err.message, true);
     }
-  });
+  }
 
   // --- 2. Melodia ---
-  trackInput.addEventListener('change', async () => {
+  trackInput.addEventListener('change', () => {
     const file = trackInput.files?.[0];
-    if (!file) return;
+    trackInput.value = '';
+    if (file) uploadTrack(file);
+  });
+  async function uploadTrack(file) {
+    if (state.busy || state.exporting) return;
     const ext = (file.name.match(/\.[^.]+$/)?.[0] ?? '').toLowerCase();
     setStatus(trackStatus, 'se analizează melodia…');
     state.busy = true;
@@ -308,7 +329,7 @@ function mountPanel() {
       state.busy = false;
       refreshButtons();
     }
-  });
+  }
 
   // Melodie nouă (upload sau ?track=): show-ul din reguli devine și referința „fără AI”.
   async function useTrack(showCues, audioUrl) {
@@ -318,7 +339,10 @@ function mountPanel() {
     emit('hs:track', { trackId: showCues.trackId, audioUrl });
     emit('hs:show', showCues);
     showGenerator('rules');
-    setStatus(trackStatus, `„${showCues.trackId}” · ${Math.round(showCues.bpm)} BPM · ${showCues.durationSec.toFixed(0)} s · ${showCues.sections.length} secțiuni`);
+    setStatus(trackStatus, `„${showCues.trackId}” · ${Math.round(showCues.bpm)} BPM · ${fmtTime(showCues.durationSec)} · ${showCues.sections.length} secțiuni`);
+    state.trackLabel = `${showCues.trackId} · ${Math.round(showCues.bpm)} BPM`;
+    rail.setTrackLoaded(true);
+    renderChips();
     await loadCached();
   }
 
