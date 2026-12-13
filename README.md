@@ -24,9 +24,11 @@ Type *"dark techno, red and black, maximum impact on the drop"*. A few seconds l
 
 ## HOW IT FEELS.<br>THREE STEPS.
 
-1. **Drop your song.** We find the tempo, the beats, the bars, the build and the drop.
-2. **Say what you want.** Plain words, any style. The show rewrites itself.
-3. **Press export.** You get a full video, a 9:16 teaser, a still, or a console cue file.
+1. **Drop your song.** Press **+** in the prompt bar, or use the upload rail on the right. We find the tempo, the beats, the bars, the build and the drop.
+2. **Say what you want.** Type in the prompt bar at the bottom, in plain words and any style, then press send. The show rewrites itself. Prompts you've already generated are saved behind the bookmark and work offline.
+3. **Press Export** (top right). Pick **Video** (16:9 or 9:16), **Teaser** (your name, date and venue), **Still** or **Console** (the `.asc` cue file).
+
+Everything else is one click away: **Play** and the camera at the top, sync offset, show complexity and quality under the gear. **U** hides the whole interface so only the stage is left.
 
 The default stage is **THE PORTAL**: a festival main stage with a giant LED ring, LED wings, truss towers, line arrays and **104 light fixtures**, modelled from a reference photo of the NIBIRU main stage.
 
@@ -45,7 +47,7 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173** and press **Play**.
+Open **http://localhost:5173**. The dots come together into the stage (any key skips the intro). Then press **Play**.
 
 For the full app (your song, your prompt, a stage from a photo):
 
@@ -136,7 +138,7 @@ shared/mocks/       valid examples for every contract
 backend/app/        main.py (API) · audio_analysis.py · show_plan.py · llm.py · scene_templates.py
                     geometry.py + overlay.py (photo geometry) · higgsfield.py (avatar CLI)
 frontend/src/       engine/ (audio clock, export) · scene/ (stage, volumetric beams) · show/ (cue player)
-                    venue/portal/ (THE PORTAL) · ui/ · export/ · promo/ (teaser)
+                    venue/portal/ (THE PORTAL) · ui/ (Next Stage interface, intro, export dialog) · export/ · promo/ (teaser)
 docs/               brand/ · superpowers/ (design specs and implementation plans)
 HANDOFF.md          decisions, lessons learned, what is still unverified
 ```
