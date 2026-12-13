@@ -344,7 +344,7 @@ if (venue?.stage?.screens?.length) {
   venueScreenContent = createScreenContent({ screens: { items }, palette: startConfig.palette });
   for (const it of items) {
     const mat = venueScreenContent.makeMaterial(it);
-    mat.uniforms.uBrightness.value = it.role === 'center' ? 0.9 : 0.7;
+    mat.uniforms.uBrightness.value = it.role === 'center' ? 0.45 : 0.25; // stinse: fasciculele rămân vedeta
     mat.uniforms.uGain.value = 1.5;
     it.mesh.material = mat;
   }

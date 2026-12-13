@@ -53,15 +53,15 @@ export const BEAM_PROFILES = {
 // Atmosferă (globală, comună tuturor fasciculelor).
 export const ATMOSPHERE = {
   hazeDensity: 0.4,      // suprascris de sceneConfig.haze.density
-  scattering: 1.0,       // multiplicator global al luminii împrăștiate
-  extinction: 0.03,      // coeficient de extincție pe metru (de-a lungul fasciculului și al razei de vedere)
+  scattering: 2.2,       // multiplicator global al luminii împrăștiate (2,2: fascicule vizibile lângă ecranele aprinse)
+  extinction: 0.018,     // coeficient de extincție pe metru (de-a lungul fasciculului și al razei de vedere)
   anisotropy: 0.3,       // g din Henyey-Greenstein (>0 = mai luminos când privești spre sursă)
   noiseStrength: 0.85,   // variația de densitate a haze-ului
   noiseScale: 0.3,       // 1/m
   noiseSpeed: 0.25,      // m/s, curgere lentă
   surfaceIntensity: 1.0, // lumina pe podea/truss (SpotLight)
   exposure: 1.0,
-  bloomStrength: 0.45,
+  bloomStrength: 0.7,
   bloomRadius: 0.45,
   bloomThreshold: 1.6,   // prag pe luminanța HDR (înainte de tone mapping)
 };
