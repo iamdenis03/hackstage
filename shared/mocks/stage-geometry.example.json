@@ -1,0 +1,17 @@
+{
+  "version": "1.0",
+  "camera": { "position": [0, 4, -18], "target": [0, 3, 5], "fovDeg": 50 },
+  "pieces": [
+    { "id": "pc-1", "kind": "deck", "position": [0, 0, 5], "size": [16, 1.2, 10] },
+    { "id": "pc-2", "kind": "deck", "position": [0, 1.2, 7.5], "size": [4, 0.6, 3] },
+    { "id": "pc-3", "kind": "ramp", "position": [5, 1.2, 7], "size": [2, 0.6, 3], "rotY": 0 },
+    { "id": "pc-4", "kind": "stairs", "position": [-6, 0, -0.75], "size": [2, 1.2, 1.5], "rotY": 180 },
+    { "id": "pc-5", "kind": "tower", "position": [-7.6, 0, 0.6], "size": [0.4, 9, 0.4] },
+    { "id": "pc-6", "kind": "tower", "position": [7.6, 0, 0.6], "size": [0.4, 9, 0.4] },
+    { "id": "pc-7", "kind": "truss", "from": [-7.6, 8.5, 0.6], "to": [7.6, 8.5, 0.6] },
+    { "id": "pc-8", "kind": "truss-arc", "from": [-7, 7.5, 8.5], "to": [7, 7.5, 8.5], "rise": 1.5 },
+    { "id": "pc-9", "kind": "roof", "position": [0, 9.6, 5], "size": [16.4, 0.3, 10] },
+    { "id": "pc-10", "kind": "line-array", "position": [-9, 4.5, 0.3], "size": [1.2, 4, 1] },
+    { "id": "pc-11", "kind": "line-array", "position": [9, 4.5, 0.3], "size": [1.2, 4, 1] }
+  ]
+}
