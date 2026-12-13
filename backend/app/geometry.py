@@ -35,6 +35,12 @@ DETECTION_SCHEMA = {
         "screens": {"$ref": f"{SC}#/properties/screens"},
         "palette": {"$ref": f"{SC}#/$defs/palette"},
         "stageType": {"$ref": f"{SC}#/properties/stageType"},
+        # Repere: puncte clar vizibile, cu coordonatele 3D din reconstrucție și pixelul din poză.
+        # Camera o calculează codul din ele (solve_camera), nu o ghicește modelul.
+        "anchors": {"type": "array", "minItems": 4, "maxItems": 16, "items": {
+            "type": "object", "additionalProperties": False, "required": ["world", "pixel"],
+            "properties": {"world": VEC3, "pixel": {"type": "array", "items": {"type": "number"},
+                                                    "minItems": 2, "maxItems": 2}}}},
     },
 }
 
@@ -199,15 +205,80 @@ def derive_scene(scene_id: str, doc: dict) -> dict:
     }
 
 
+def _cam_from(params, dist: float, digits: int | None = None) -> dict:
+    """Parametrii [x, y, z, yaw, pitch, fov] → camera. Fără rotunjire în optimizare (diferențele finite ar fi 0)."""
+    x, y, z, yaw, pitch, fov = (float(v) for v in params)
+    d = [math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch)]
+    r = (lambda v: round(v, digits)) if digits is not None else (lambda v: v)
+    return {"position": [r(x), r(y), r(z)], "target": [r(x + d[0] * dist), r(y + d[1] * dist), r(z + d[2] * dist)],
+            "fovDeg": r(fov)}
+
+
+def _reproj(cam: dict, anchors: list[dict], w: int, h: int) -> list[float]:
+    from app.overlay import project
+    res = []
+    for a in anchors:
+        q = project(a["world"], cam, w, h)
+        res += [1e3, 1e3] if q is None else [q[0] - a["pixel"][0], q[1] - a["pixel"][1]]
+    return res
+
+
+def _rms(res: list[float]) -> float:
+    return math.sqrt(sum(r * r for r in res) / len(res)) if res else math.inf
+
+
+def solve_camera(anchors: list[dict], w: int, h: int, guess: dict) -> tuple[dict, float]:
+    """Camera care proiectează reperele cât mai aproape de pixelii lor (scipy.optimize.least_squares).
+    → (camera, eroarea RMS în pixeli). Sub 4 repere sau rezultat nevalid → (guess, eroarea lui guess)."""
+    from scipy.optimize import least_squares
+    base = _rms(_reproj(guess, anchors, w, h)) if anchors else math.inf
+    if len(anchors) < 4:
+        return guess, base
+    span = max(math.dist(a["world"], b["world"]) for a in anchors for b in anchors)
+    if span < 2.0:  # repere (aproape) în același punct: orice cameră „le vede”, deci nu spun nimic
+        return guess, base
+    cx = sum(a["world"][0] for a in anchors) / len(anchors)
+    cy = sum(a["world"][1] for a in anchors) / len(anchors)
+    cz = sum(a["world"][2] for a in anchors) / len(anchors)
+    gp, gt = guess["position"], guess["target"]
+    gd = [gt[i] - gp[i] for i in range(3)]
+    n = math.sqrt(sum(v * v for v in gd)) or 1.0
+    starts = [[*gp, math.atan2(gd[0], gd[2]), math.asin(max(-1, min(1, gd[1] / n))), guess["fovDeg"]]]
+    for dz in (20, 40, 80):  # pornire și din public, spre centrul reperelor
+        y = cy + 2
+        starts.append([cx, y, cz - dz, 0.0, math.atan2(cy - y, dz), 50.0])
+    lo = [-200, -5, -400, -math.pi, math.radians(-80), 20]
+    hi = [200, 200, 0, math.pi, math.radians(80), 110]
+
+    def resid(p):
+        return _reproj(_cam_from(p, 10.0), anchors, w, h)
+
+    best = None
+    for x0 in starts:
+        x0 = [min(hi[i], max(lo[i], x0[i])) for i in range(6)]
+        r = least_squares(resid, x0, bounds=(lo, hi), method="trf")
+        if best is None or r.cost < best.cost:
+            best = r
+    dist = math.dist(best.x[:3], [cx, cy, cz])
+    cam = _cam_from(best.x, max(dist, 1.0), digits=3)
+    err = _rms(_reproj(cam, anchors, w, h))
+    if not (cam["position"][2] < 0 and cam["target"][2] > cam["position"][2]) or err >= base:
+        return guess, base
+    return cam, err
+
+
 def to_geometry(doc: dict) -> dict:
     return {"version": "1.0", "camera": doc["camera"], "pieces": doc["pieces"]}
 
 
 # ---------------------------------------------------------------- bucla: detectare → suprapunere → corectură
 import base64  # noqa: E402
+import io  # noqa: E402
 import logging  # noqa: E402
 import os  # noqa: E402
 import time  # noqa: E402
+
+from PIL import Image  # noqa: E402
 
 from app import llm, overlay  # noqa: E402
 from app.scene_templates import build_scene  # noqa: E402
@@ -225,7 +296,8 @@ _FORMAT = """Reply with exactly one JSON object and nothing else:
  "fixtureRows": [{"from": [x,y,z], "to": [x,y,z], "count": 1-12, "type": "beam"|"wash"|"strobe", "group": "front"|"back"|"floor"|"sides"}],
  "screens": {"layout": "single-center"|"center-sides"|"led-wall", "items": [{"id": "scr-center", "role": "center"|"side-left"|"side-right"|"wall", "position": [x,y,z], "size": [width, height]}]},
  "palette": {"primary": "#rrggbb", "secondary": "#rrggbb", "accent": "#rrggbb"},
- "stageType": "club-small"|"stage-medium"|"festival-main"}
+ "stageType": "club-small"|"stage-medium"|"festival-main",
+ "anchors": [{"world": [x,y,z], "pixel": [u,v]}, ...]}
 
 Coordinates: meters, y up, origin = center of the FRONT EDGE of the main stage at floor level; the audience is at -Z, the stage extends to +Z. Seen from the audience, +X is on the LEFT of the photo.
 
@@ -243,6 +315,7 @@ screens: LED screens (1-5 items). palette: colors of the stage LIGHTING (bright,
 
 Reference sizes: a person is 1.75 m tall; a moving head is ~0.6 m; truss is 0.3-0.5 m wide; a standard stage deck is 1 x 2 m; a step is 0.2 m.
 Every piece must rest on something: the floor, a deck, a tower or a truss. Nothing below y = 0.
+anchors (6-12): points that are CLEARLY visible in the photo and belong to your reconstruction, e.g. the front-left and front-right corners of the main stage at its top surface, the tops of the outer towers or LED walls, the corners of the screens, the ends of a truss. "world" = that point in your 3D coordinates (consistent with your pieces), "pixel" = where it is in the photo, [u from the left, v from the top], in the pixel size given in the message. Spread them over the whole stage (left, right, top, bottom). The code computes the camera from the anchors, so they matter more than "camera".
 camera = where the photo was taken from (usually in the audience, z < 0), target = the point it looks at, fovDeg = vertical field of view."""
 
 GEOMETRY_SYSTEM = ("You reconstruct the 3D geometry of a concert stage from one photo, for a 3D light-show generator. "
@@ -262,8 +335,8 @@ def _img(data: bytes, media_type: str) -> dict:
                                         "data": base64.standard_b64encode(data).decode("ascii")}}
 
 
-def _detect(client, model: str, img: bytes, media_type: str, t0: float) -> tuple[dict, int]:
-    messages = [{"role": "user", "content": [_img(img, media_type), {"type": "text", "text": "Reconstruct this stage."}]}]
+def _detect(client, model: str, img: bytes, media_type: str, t0: float, size: tuple[int, int]) -> tuple[dict, int]:
+    messages = [{"role": "user", "content": [_img(img, media_type), {"type": "text", "text": f"Reconstruct this stage. The photo is {size[0]}x{size[1]} pixels."}]}]
     failure = None
     for attempt in (1, 2):
         try:
@@ -292,10 +365,12 @@ def _detect(client, model: str, img: bytes, media_type: str, t0: float) -> tuple
     raise failure
 
 
-def _refine(client, model: str, img: bytes, media_type: str, ov: bytes, doc: dict, timeout: float) -> tuple[dict, str]:
+def _refine(client, model: str, img: bytes, media_type: str, ov: bytes, doc: dict, timeout: float,
+            size: tuple[int, int]) -> tuple[dict, str]:
     """→ (detecție nouă validă, status). ValueError / LLMFailure dacă răspunsul nu e folosibil."""
     messages = [{"role": "user", "content": [_img(img, media_type), _img(ov, "image/png"),
-                                             {"type": "text", "text": json.dumps(doc)}]}]
+                                             {"type": "text", "text": f"The photo is {size[0]}x{size[1]} pixels. Current JSON:\n"
+                                                                     + json.dumps(doc)}]}]
     new = llm.parse_json(llm._call(client, model, messages, system=REFINE_SYSTEM, max_tokens=MAX_TOKENS,
                                    timeout=timeout))
     status = new.pop("status", "adjusted") if isinstance(new, dict) else "adjusted"
@@ -303,6 +378,13 @@ def _refine(client, model: str, img: bytes, media_type: str, ov: bytes, doc: dic
     if errs:
         raise ValueError("; ".join(errs))
     return new, status
+
+
+def _fit_camera(doc: dict, size: tuple[int, int]) -> float:
+    """Înlocuiește camera ghicită cu cea calculată din repere (dacă e mai bună). → eroarea RMS în pixeli."""
+    cam, err = solve_camera(doc.get("anchors") or [], size[0], size[1], doc["camera"])
+    doc["camera"] = cam
+    return err
 
 
 def scene_geometry(scene_id: str, image_bytes: bytes, media_type: str | None = None):
@@ -319,25 +401,29 @@ def scene_geometry(scene_id: str, image_bytes: bytes, media_type: str | None = N
     model = os.environ.get("LLM_MODEL_VISION", "claude-sonnet-5-5")
     client = llm._client()
     try:
-        doc, attempts = _detect(client, model, img, media_type, t0)
+        size = Image.open(io.BytesIO(img)).size
+        doc, attempts = _detect(client, model, img, media_type, t0, size)
     except llm.LLMFailure as f:
         return build_scene(scene_id), None, {"generator": "rules", "mode": "geometry",
                                              "attempts": getattr(f, "attempts", 1), "latencyMs": ms(),
                                              "model": model, "fallbackReason": f.reason}, []
+    reproj = _fit_camera(doc, size)
     overlays, status, iterations = [overlay.draw_overlay(img, doc)], "adjusted", 0
     for _ in range(GEOM_ITER):
         left = GEOM_TOTAL_S - (time.perf_counter() - t0)
         if left < MIN_LEFT_S:
             break
         try:
-            doc, status = _refine(client, model, img, media_type, overlays[-1], doc, min(GEOM_CALL_S, left))
+            new, status = _refine(client, model, img, media_type, overlays[-1], doc, min(GEOM_CALL_S, left), size)
         except Exception as e:  # noqa: BLE001  — orice eșec al corecturii: rămâne ultima geometrie validă
             log.warning("geometry refine %d: %s", iterations + 1, e)
             break
-        iterations += 1
+        doc, iterations = new, iterations + 1
+        reproj = _fit_camera(doc, size)
         overlays.append(overlay.draw_overlay(img, doc))
         if status == "ok":
             break
     meta = {"generator": "llm", "mode": "geometry", "attempts": attempts, "iterations": iterations,
-            "status": status, "latencyMs": ms(), "model": model}
+            "status": status, "reprojPx": round(reproj, 1) if math.isfinite(reproj) else None,
+            "latencyMs": ms(), "model": model}
     return derive_scene(scene_id, doc), to_geometry(doc), meta, overlays

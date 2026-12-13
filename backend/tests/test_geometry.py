@@ -132,3 +132,39 @@ def test_detection_respects_total_cap(fake, monkeypatch):
     client = fake("nu e json", json.dumps(DET))
     geometry.scene_geometry("x", png())
     assert all(c["timeout"] <= 10.0 for c in client.calls)
+
+
+# ---------------------------------------------------------------- camera calculată din repere (pixeli)
+from app import overlay  # noqa: E402
+
+TRUE_CAM = {"position": [2, 5, -40], "target": [0, 6, 5], "fovDeg": 45}
+WORLD = [[-8, 0, 0], [8, 0, 0], [-8, 0, 10], [8, 0, 10], [-7.6, 9, 0.6], [7.6, 9, 0.6], [0, 6.75, 9.5], [-4, 2.25, 9.5]]
+
+
+def anchors_for(cam, w=738, h=414):
+    return [{"world": p, "pixel": list(overlay.project(p, cam, w, h))} for p in WORLD]
+
+
+def test_solve_camera_recovers_projection():
+    guess = {"position": [0, 3, -60], "target": [0, 9, 0], "fovDeg": 50}
+    cam, err = geometry.solve_camera(anchors_for(TRUE_CAM), 738, 414, guess)
+    assert err < 1.0
+    for a in anchors_for(TRUE_CAM):
+        assert overlay.project(a["world"], cam, 738, 414) == pytest.approx(a["pixel"], abs=1.5)
+
+
+def test_solve_camera_keeps_guess_when_too_few_or_bad():
+    guess = {"position": [0, 3, -60], "target": [0, 9, 0], "fovDeg": 50}
+    assert geometry.solve_camera(anchors_for(TRUE_CAM)[:3], 738, 414, guess)[0] == guess
+    behind = [{"world": [0, 0, -100], "pixel": [10, 10]}] * 6
+    assert geometry.solve_camera(behind, 738, 414, guess)[0] == guess
+
+
+def test_loop_uses_solved_camera(fake):
+    img_w, img_h = 400, 300
+    det = {**DET, "anchors": anchors_for(TRUE_CAM, img_w, img_h)}
+    fake(json.dumps(det), json.dumps({**det, "status": "ok"}))
+    _, geo, meta, _ = geometry.scene_geometry("x", png(img_w, img_h))
+    for a in det["anchors"]:
+        assert overlay.project(a["world"], geo["camera"], img_w, img_h) == pytest.approx(a["pixel"], abs=1.5)
+    assert meta["reprojPx"] < 1.0
