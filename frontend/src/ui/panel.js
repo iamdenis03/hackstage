@@ -20,6 +20,7 @@ import { typewriterPlaceholder } from './typewriter.js';
 import { createExportDialog } from './exportDialog.js';
 import { EXPORT_SIZES } from '../engine/exportInterface.js';
 import { createUploadsRail } from './uploads.js';
+import { runPreloader, shouldShowPreloader } from './preloader.js';
 import '@fontsource/montserrat/500.css';
 import '@fontsource/montserrat/600.css';
 import '@fontsource/montserrat/800.css';
@@ -97,6 +98,7 @@ async function api(path, options) {
 
 function mountPanel() {
   if (document.querySelector('.ns-dock')) return;
+  if (shouldShowPreloader(params0)) runPreloader(); // intro ≤ 2,8 s, se sare cu click/tastă
 
   const photoInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
   const photoStatus = h('div', { class: 'ns-status' });
