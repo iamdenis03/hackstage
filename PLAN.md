@@ -333,9 +333,9 @@ Presupunere: 4 minute + 2–3 minute de întrebări. Dacă e 3 minute, tai slide
 
 | Ce pică | Ce facem | Cine |
 |---|---|---|
-| Aplicația crapă / ecran negru | Pornim video-ul de rezervă (`backup/demo-final.mp4`) și narăm peste el ca și cum ar fi live | Teodor |
+| Aplicația crapă / ecran negru | Spunem că trecem pe înregistrare, pornim video-ul de rezervă (`backup/demo-final.mp4`) și narăm peste el | Teodor |
 | LLM / Wi-Fi căzut | Nimic de făcut: butoanele A/B sunt din cache. Nu scriem prompturi noi live | — |
-| Poza HALO nu se încarcă | Rămânem pe template-ul festival-main, spunem „pe poza de azi” și arătăm poza pe slide | Denis |
+| Poza HALO nu se încarcă | Rămânem pe template-ul festival-main, spunem că poza n-a mers și arătăm poza pe slide | Denis |
 | FPS mic pe proiector | Tasta **P** (mod performanță) | Teodor |
 | Sunetul sălii întârzie | Slider offset la valoarea notată; dacă tot e prost, video-ul de rezervă | Teodor |
 | Fără sunet în sală | Jack 3,5 mm de rezervă + boxa noastră; altfel video-ul (are sunet) | Denis |

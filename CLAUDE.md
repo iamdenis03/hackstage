@@ -4,7 +4,7 @@ Poză de scenă + melodie → scenă Three.js cu light show pe beat → export v
 AI în produs: prompt → LLM → cue-uri pe secțiuni (vocabular închis) → show regenerat în câteva secunde.
 
 ## Hartă
-Repo refăcut după H0: o parte din fișierele de mai jos NU există încă. Ce există și ce lipsește e listat în `HANDOFF.md` → „Harta repo-ului”. Verifică acolo înainte să presupui că un fișier există.
+O parte din fișierele de mai jos pot să nu existe încă. Ce există și ce lipsește e listat în `HANDOFF.md` → „Harta repo-ului”. Verifică acolo înainte să presupui că un fișier există.
 - `shared/contracts/*.schema.json` — CONTRACTUL (JSON Schema 2020-12). Sursa unică de adevăr.
 - `shared/mocks/*.json` — exemple valide. Front-end-ul lucrează pe ele până merge back-end-ul.
 - `frontend/` (Teodor) — Vite + Three.js. `src/engine/exportInterface.js` = singura legătură cu exportul. *(nu există încă)*
