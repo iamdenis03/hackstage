@@ -37,7 +37,10 @@ def mock(name: str) -> dict:
 
 
 app = FastAPI(title="Hackstage API")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
+# Local: Vite pe 5173. Deploy: orice *.vercel.app (front-end-ul de pe Vercel) + domenii extra din HS_CORS_ORIGINS
+# (separate prin virgulă), ex. un domeniu propriu.
+_origins = ["http://localhost:5173"] + [o.strip() for o in os.environ.get("HS_CORS_ORIGINS", "").split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=_origins, allow_origin_regex=r"https://[a-z0-9-]+\.vercel\.app",
                    allow_methods=["*"], allow_headers=["*"])
 MEDIA.mkdir(parents=True, exist_ok=True)
 app.mount("/media", StaticFiles(directory=MEDIA), name="media")
