@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { NO_DEPTH_LAYER } from './VolumetricPass.js';
 
 // Structura scenei, generată DOAR din sceneConfig (dimensiuni, poziția corpurilor, ecrane), deci merge pentru
@@ -9,7 +10,7 @@ import { NO_DEPTH_LAYER } from './VolumetricPass.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-class TrussBuilder {
+export class TrussBuilder {
   constructor() {
     this.chords = [];
     this.lacing = [];
@@ -227,21 +228,56 @@ export function buildStructure(sceneConfig, fixtureDefs, track) {
 // Moving head: bază + yoke (pan) și cap (tilt), în coordonatele pivotului (lentila = originea fasciculului).
 // Capul e centrat pe axa de tilt; lentila stă în fața lui, la LENS_Z (spre -Z = direcția fasciculului).
 export const LENS_Z = -0.2;
+// Distanța de la suprafața de montaj (talpa bazei) până la axa de tilt, pentru scara 1.
+export const PIVOT_HEIGHT = 0.6;
+
+// Moving head generic, în cadrul de montaj „în picioare” (baza în jos, -Y; axa de tilt la origine, pe X):
+//  - head: carcasă ușor conică cu aripioare de răcire, ramă frontală, capac spate cu grilă, butuci pe axa de tilt;
+//  - yoke: brațele (se rotesc cu pan) + motoarele de tilt + rulmentul de pan;
+//  - base: baza fixă (nu se rotește cu pan) cu mânere, afișaj și tălpi.
+// Corpul agățat folosește aceleași geometrii rotite π în jurul lui Z.
 export function fixtureGeometries(track) {
-  const parts = [];
-  // cap: corp cilindric + inel frontal + carcasă spate + butuci pe axa de tilt
-  const body = new THREE.CylinderGeometry(0.17, 0.19, 0.42, 20); body.rotateX(Math.PI / 2); parts.push(body);
-  const bezel = new THREE.CylinderGeometry(0.2, 0.2, 0.05, 24); bezel.rotateX(Math.PI / 2); bezel.translate(0, 0, LENS_Z + 0.02); parts.push(bezel);
-  const rear = new THREE.BoxGeometry(0.3, 0.3, 0.12); rear.translate(0, 0, 0.24); parts.push(rear);
-  const hubs = new THREE.CylinderGeometry(0.07, 0.07, 0.5, 12); hubs.rotateZ(Math.PI / 2); parts.push(hubs);
-  const head = track(mergeGeometries(parts.map((g) => g.toNonIndexed())));
-  parts.forEach((g) => g.dispose());
-  // yoke + bază, pentru corp agățat (baza în sus, +Y). Corpul pe podea folosește aceeași geometrie rotită π în jurul lui Z.
+  const merged = (parts) => {
+    const g = track(mergeGeometries(parts.map((x) => (x.index ? x.toNonIndexed() : x))));
+    parts.forEach((x) => x.dispose());
+    return g;
+  };
+  const cyl = (rt, rb, h, seg, rot, pos) => {
+    const g = new THREE.CylinderGeometry(rt, rb, h, seg);
+    if (rot === 'x') g.rotateX(Math.PI / 2);
+    if (rot === 'z') g.rotateZ(Math.PI / 2);
+    g.translate(...pos);
+    return g;
+  };
+  const rbox = (w, h, d, r, pos) => new RoundedBoxGeometry(w, h, d, 2, r).translate(...pos);
+
+  const hp = [];
+  hp.push(cyl(0.165, 0.19, 0.4, 24, 'x', [0, 0, 0]));            // carcasa (îngustă spre lentilă)
+  hp.push(cyl(0.205, 0.205, 0.05, 32, 'x', [0, 0, LENS_Z + 0.02])); // rama frontală
+  hp.push(cyl(0.185, 0.2, 0.03, 32, 'x', [0, 0, LENS_Z + 0.055]));
+  for (let i = 0; i < 5; i++) hp.push(cyl(0.196, 0.196, 0.012, 24, 'x', [0, 0, -0.06 + i * 0.045])); // aripioare
+  hp.push(rbox(0.3, 0.3, 0.14, 0.03, [0, 0, 0.24]));              // capacul din spate (electronică)
+  for (let i = 0; i < 4; i++) hp.push(new THREE.BoxGeometry(0.24, 0.012, 0.02).translate(0, -0.09 + i * 0.06, 0.315)); // grila spate
+  hp.push(cyl(0.075, 0.075, 0.5, 16, 'z', [0, 0, 0]));            // butucii pe axa de tilt
+  const head = merged(hp);
+
   const yp = [];
-  for (const sx of [-1, 1]) { const arm = new THREE.BoxGeometry(0.05, 0.42, 0.16); arm.translate(sx * 0.26, 0.2, 0); yp.push(arm); }
-  const bridge = new THREE.BoxGeometry(0.57, 0.06, 0.18); bridge.translate(0, 0.42, 0); yp.push(bridge);
-  const base = new THREE.BoxGeometry(0.46, 0.14, 0.46); base.translate(0, 0.52, 0); yp.push(base);
-  const yoke = track(mergeGeometries(yp.map((g) => g.toNonIndexed())));
-  yp.forEach((g) => g.dispose());
-  return { head, yoke };
+  for (const sx of [-1, 1]) {
+    yp.push(rbox(0.06, 0.52, 0.18, 0.025, [sx * 0.26, -0.19, 0]));  // brațul
+    yp.push(cyl(0.095, 0.095, 0.05, 20, 'z', [sx * 0.3, 0, 0]));    // motorul de tilt
+    yp.push(cyl(0.05, 0.05, 0.02, 12, 'z', [sx * 0.335, 0, 0]));
+  }
+  yp.push(rbox(0.6, 0.06, 0.2, 0.02, [0, -0.43, 0]));               // puntea
+  yp.push(cyl(0.13, 0.13, 0.03, 24, null, [0, -0.47, 0]));          // rulmentul de pan
+  const yoke = merged(yp);
+
+  const bp = [];
+  bp.push(rbox(0.48, 0.12, 0.42, 0.03, [0, -0.54, 0]));             // corpul bazei
+  bp.push(new THREE.BoxGeometry(0.16, 0.05, 0.01).translate(0, -0.54, -0.215)); // afișajul
+  for (const sx of [-1, 1]) {
+    bp.push(new THREE.BoxGeometry(0.02, 0.025, 0.24).translate(sx * 0.265, -0.53, 0)); // mânerele
+    for (const sz of [-1, 1]) bp.push(cyl(0.03, 0.03, 0.02, 10, null, [sx * 0.19, -0.59, sz * 0.16])); // tălpi
+  }
+  const base = merged(bp);
+  return { head, yoke, base };
 }

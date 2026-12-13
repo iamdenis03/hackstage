@@ -3,24 +3,28 @@ import { VolumetricBeams } from './volumetricBeams.js';
 import { profileFor } from './beamProfiles.js';
 import { REFLECT_LAYER } from './floorReflection.js';
 import { buildStructure, fixtureGeometries, LENS_Z, ignoreSpotLights } from './stageStructure.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createScreenContent } from './screenContent.js';
 
 // Coordonate (scene-config.schema.json): metri, y în sus, originea = centrul marginii
 // din față a scenei la nivelul podelei; scena se întinde spre +Z, publicul e la -Z.
 // pan 0 = spre public (-Z), pan +90 = spre +X; tilt 0 = orizontal, negativ = în jos.
+// Corpurile din scenele dedicate (src/venue) pot avea un cadru de montaj: def.mount = cuaternion [x,y,z,w] care
+// duce cadrul local „în picioare” (baza în jos, -Y) în lume. pan/tilt rămân în cadrul local, deci pentru
+// un corp montat pe inel pan-ul rotește în jurul axei lui de montaj, nu în jurul verticalei lumii.
+// Ierarhia: montaj → pan (yoke) → tilt (cap) → lentilă (LENS_Z) → originea și direcția fasciculului.
 
 const MAX_BEAMS = 24;
 const DEG = Math.PI / 180;
+const IDENT_Q = new THREE.Quaternion();
+const FLIP_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
 const SURFACE_BASE = 60000; // candela pentru intensitate 1 (SpotLight fizic, decay 2); podeaua e foarte închisă
 const STROBE_HDR = 14;     // luminanța panoului de strobe aprins
 const DIMMER_GAMMA = 2;    // 1 = liniar, 2 = square law (curba implicită a multor console)
 const SCREEN_GAIN = 1.5;   // luminanța liniară a ecranului la 100% (sub pragul bloom-ului)
 const SCREEN_LIGHT = 6;
 const BOUNCE = 0.8;        // lumina împrăștiată de haze, față de media luminii emise de corpuri  // cât luminează ecranul scena (RectAreaLight), față de luminanța lui
-
-function applyPanTilt(obj, pan, tilt) {
-  obj.rotation.set(tilt * DEG, -pan * DEG, 0, 'YXZ');
-}
 
 export function panTiltToDir(pan, tilt, out = new THREE.Vector3()) {
   const p = pan * DEG;
@@ -29,7 +33,10 @@ export function panTiltToDir(pan, tilt, out = new THREE.Vector3()) {
 }
 
 // opts.maxBeams: doar pentru pagina de test (?beamtest); produsul rămâne la 24.
-export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflection = null } = {}) {
+// opts.bare: doar rig-ul (corpuri, fascicule, ecranele din config); fără podea, deck și structură generată —
+// scena dedicată (src/venue) își aduce arhitectura. Toate corpurile fizice rămân; fasciculele volumetrice
+// aprinse simultan sunt limitate la MAX_BEAMS (bugetul), nu corpurile.
+export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflection = null, bare = false } = {}) {
   const root = new THREE.Group();
   root.name = `scene:${sceneConfig.sceneId}`;
   scene.add(root);
@@ -40,36 +47,42 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
   const { width, depth } = sceneConfig.dimensions;
 
   // Lumină ambientală foarte slabă (cerul de noapte); metalul trăiește din env map (main.js) și din ecrane.
-  root.add(new THREE.HemisphereLight(0x6a7896, 0x040506, 0.05));
+  if (!bare) root.add(new THREE.HemisphereLight(0x6a7896, 0x040506, 0.05));
 
-  // Podea: neagră, satinată (dielectric, roughness mic-mediu). Reflexiile planare vin din floorReflection.js
-  // (Fresnel + blur după roughness), petele de lumină din SpotLight-uri, ambele în același material PBR.
-  const floorW = Math.max(width * 3, 120);
-  const floorD = depth + Math.max(width * 2, 80);
-  const floorMat = track(new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 0.5, metalness: 0, envMapIntensity: 0.2 }));
-  reflection?.patch(floorMat, 0.4);
-  const floor = new THREE.Mesh(track(new THREE.PlaneGeometry(floorW, floorD)), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(0, 0, depth / 2 - floorD / 2 + depth / 2 + 8);
-  root.add(floor);
+  let floor = null;
+  let deck = null;
+  if (!bare) {
+    // Podea: neagră, satinată (dielectric, roughness mic-mediu). Reflexiile planare vin din floorReflection.js
+    // (Fresnel + blur după roughness), petele de lumină din SpotLight-uri, ambele în același material PBR.
+    const floorW = Math.max(width * 3, 120);
+    const floorD = depth + Math.max(width * 2, 80);
+    const floorMat = track(new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 0.5, metalness: 0, envMapIntensity: 0.2 }));
+    reflection?.patch(floorMat, 0.4);
+    floor = new THREE.Mesh(track(new THREE.PlaneGeometry(floorW, floorD)), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, depth / 2 - floorD / 2 + depth / 2 + 8);
+    root.add(floor);
 
-  const deckMat = track(new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.26, metalness: 0, envMapIntensity: 0.3 }));
-  reflection?.patch(deckMat);
-  const deck = new THREE.Mesh(track(new THREE.BoxGeometry(width, 0.05, depth)), deckMat);
-  deck.position.set(0, 0.025, depth / 2);
-  root.add(deck);
-  if (reflection) reflection.hidden = [floor, deck];
+    const deckMat = track(new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.26, metalness: 0, envMapIntensity: 0.3 }));
+    reflection?.patch(deckMat);
+    deck = new THREE.Mesh(track(new THREE.BoxGeometry(width, 0.05, depth)), deckMat);
+    deck.position.set(0, 0.025, depth / 2);
+    root.add(deck);
+    if (reflection) reflection.hidden = [floor, deck];
+
+  }
 
   // Max 24 beam (verificat aici, nu în schemă).
   let beamCount = 0;
-  const fixtureDefs = sceneConfig.fixtures.filter((f) => {
+  const fixtureDefs = bare ? sceneConfig.fixtures : sceneConfig.fixtures.filter((f) => {
     if (f.type !== 'beam') return true;
     beamCount += 1;
     return beamCount <= maxBeams;
   });
   if (beamCount > maxBeams) console.warn(`buildScene: ${beamCount} beam-uri, păstrez primele ${maxBeams}`);
+  const beamCap = bare ? MAX_BEAMS : Infinity; // scena dedicată: oricâte corpuri, max 24 de fascicule aprinse
 
-  const structure = buildStructure(sceneConfig, fixtureDefs, track);
+  const structure = bare ? { group: new THREE.Group(), materials: {} } : buildStructure(sceneConfig, fixtureDefs, track);
   root.add(structure.group);
 
   // Corpuri cu fascicul (orice în afară de strobe).
@@ -82,6 +95,7 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
   const housingMat = track(ignoreSpotLights(new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.42, metalness: 0.35, envMapIntensity: 0.8 })));
   const bodies = new THREE.InstancedMesh(fxGeo.head, housingMat, Math.max(lit.length, 1));
   const yokes = new THREE.InstancedMesh(fxGeo.yoke, housingMat, Math.max(lit.length, 1));
+  const bases = new THREE.InstancedMesh(fxGeo.base, housingMat, Math.max(lit.length, 1)); // fixă: nu se rotește cu pan
   const lensGeo = track(new THREE.CircleGeometry(1, 24));
   lensGeo.rotateY(Math.PI); // normala spre -Z local (direcția fasciculului)
   lensGeo.translate(0, 0, -0.005);
@@ -92,11 +106,30 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     root.add(m);
   }
+  bases.count = lit.length;
+  root.add(bases);
   lenses.setColorAt(0, new THREE.Color(0)); // creează instanceColor
 
-  const strobeGeo = track(new THREE.BoxGeometry(0.9, 0.35, 0.04));
-  strobeGeo.translate(0, 0, -0.1);
-  const strobeHousing = track(new THREE.BoxGeometry(1.02, 0.46, 0.22));
+  // Panou strobe/blinder (tip JDC1): carcasă cu colțuri rotunjite, placă emisivă încastrată, nervuri în spate,
+  // lire laterale și brida de prindere. Pivotul (pan/tilt) e pe axa lirelor, în centrul plăcii.
+  const strobeGeo = track(new THREE.PlaneGeometry(0.88, 0.3));
+  strobeGeo.rotateY(Math.PI); // normala spre -Z local (spre public la pan 0)
+  strobeGeo.translate(0, 0, -0.082);
+  const strobeHousing = (() => {
+    const parts = [new RoundedBoxGeometry(1.0, 0.42, 0.16, 2, 0.03)];
+    parts.push(new THREE.BoxGeometry(0.94, 0.36, 0.01).translate(0, 0, -0.078)); // rama plăcii
+    for (let i = 0; i < 5; i++) parts.push(new THREE.BoxGeometry(0.012, 0.36, 0.03).translate(-0.36 + i * 0.18, 0, 0.09)); // nervuri
+    for (const sx of [-1, 1]) {
+      parts.push(new THREE.BoxGeometry(0.02, 0.5, 0.08).translate(sx * 0.53, -0.04, 0)); // lira
+      parts.push(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 12).rotateZ(Math.PI / 2).translate(sx * 0.515, 0, 0)); // butonul de blocare
+    }
+    parts.push(new THREE.BoxGeometry(1.08, 0.03, 0.08).translate(0, -0.29, 0));      // puntea lirei
+    parts.push(new THREE.BoxGeometry(0.06, 0.06, 0.24).translate(0, -0.29, 0.14));   // brida spre structură
+    parts.push(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 12).translate(0, -0.29, 0.28)); // clema
+    const g = track(mergeGeometries(parts.map((x) => (x.index ? x.toNonIndexed() : x))));
+    parts.forEach((x) => x.dispose());
+    return g;
+  })();
   const fixtures = new Map();
   const groupCounters = {};
   let headIndex = 0;
@@ -105,7 +138,7 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
     const index = (groupCounters[def.group] = (groupCounters[def.group] ?? -1) + 1);
     const pivot = new THREE.Object3D();
     pivot.position.fromArray(def.position);
-    applyPanTilt(pivot, def.pan, def.tilt);
+    pivot.matrixAutoUpdate = false;
     root.add(pivot);
 
     const entry = {
@@ -116,25 +149,34 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
       basePan: def.pan,
       baseTilt: def.tilt,
       position: def.position.slice(),
+      mount: def.mount ? new THREE.Quaternion().fromArray(def.mount) : null,
+      zone: def.zone ?? def.group,   // grupare internă (bugetul de fascicule, teste); contractul vede doar `group`
+      tags: def.tags ?? [],
+      sortKey: def.sortKey ?? def.position[0],
       object: pivot,
       state: { intensity: 0, color: new THREE.Color(palette.primary), pan: def.pan, tilt: def.tilt },
     };
 
     if (def.type !== 'strobe') {
-      const profile = profileFor(def.type);
+      const profile = profileFor(def.profile ?? def.type);
       entry.profile = profile;
       entry.beamIndex = beams.add(profile, index * 1.7 + def.position[0]);
       entry.headIndex = headIndex++;
-      entry.hanging = def.position[1] >= 2; // pe truss: baza în sus; pe podea: baza în jos
-      entry.headScale = Math.max(1, (profile.aperture * 1.15) / 0.14); // wash: cap mai mare, pe măsura lentilei
+      entry.hanging = !entry.mount && def.position[1] >= 2; // scenele generate: pe truss baza în sus, pe podea în jos
+      entry.headScale = Math.max(1, (profile.aperture * 1.15) / 0.14) * (def.scale ?? 1); // wash: cap mai mare
       entry.dir = new THREE.Vector3();
+      entry.lens = new THREE.Vector3();
+      // baza e fixă: matricea se scrie o dată (montaj · scară)
+      const k = entry.headScale;
+      const bm = new THREE.Matrix4().compose(pivot.position, entry.mount ?? (entry.hanging ? FLIP_Q : IDENT_Q), new THREE.Vector3(k, k, k));
+      bases.setMatrixAt(entry.headIndex, bm);
       // Lumina pe suprafețe: SpotLight separat de scattering-ul volumetric.
       const spot = new THREE.SpotLight(0xffffff, 0, profile.range * 1.4, profile.halfAngle * 1.15 * DEG, Math.min(1, profile.edgeSoftness + 0.15), 2);
       spot.position.fromArray(def.position);
       root.add(spot, spot.target);
       entry.spot = spot;
     } else {
-      const panel = new THREE.Mesh(strobeGeo, track(new THREE.MeshBasicMaterial({ color: 0x000000 })));
+      const panel = new THREE.Mesh(strobeGeo, track(new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.28, metalness: 0, emissive: 0x000000 })));
       panel.layers.enable(REFLECT_LAYER);
       pivot.add(panel, new THREE.Mesh(strobeHousing, housingMat));
       entry.panel = panel;
@@ -147,6 +189,9 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
   const scaleMat = new THREE.Matrix4();
   const yokeMat = new THREE.Matrix4();
   const flipMat = new THREE.Matrix4().makeRotationZ(Math.PI);
+  const mountMat = new THREE.Matrix4();
+  const qPT = new THREE.Quaternion();
+  const ePT = new THREE.Euler();
   const lensOffset = new THREE.Matrix4();
   let surfaceIntensity = 1;
   let lensEmissionScale = 1;
@@ -157,22 +202,32 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
     // Curba de dimmer: intensitatea logică (0–1, din cue-uri) → lumina emisă. Square law ca pe console:
     // 13% logic ≈ 2% lumină, deci între beat-uri scena chiar se odihnește și pulsul are contrast.
     const intensity = Math.pow(entry.state.intensity, dimmerGamma);
-    applyPanTilt(entry.object, pan, tilt);
+    // cap = montaj · pan · tilt (pan în jurul axei Y locale, tilt în jurul axei X a yoke-ului)
+    qPT.setFromEuler(ePT.set(tilt * DEG, -pan * DEG, 0, 'YXZ'));
+    if (entry.mount) entry.object.quaternion.multiplyQuaternions(entry.mount, qPT);
+    else entry.object.quaternion.copy(qPT);
+    entry.object.updateMatrix();
+    entry.object.updateMatrixWorld(true);
     if (entry.panel) {
-      entry.panel.material.color.copy(color).multiplyScalar(intensity * STROBE_HDR);
+      entry.panel.material.emissive.copy(color).multiplyScalar(intensity * STROBE_HDR);
       return;
     }
     const p = entry.profile;
-    entry.object.updateMatrix();
-    panTiltToDir(pan, tilt, entry.dir);
-    // Bugetul de fascicule (LOW): corpul rămâne în scenă (lentilă, spot, stare); doar volumul nu se mai randează.
-    beams.set(entry.beamIndex, entry.object.position, entry.dir, color, entry.volumetric === false ? 0 : intensity * p.intensity);
-
     const k = entry.headScale;
+    panTiltToDir(pan, tilt, entry.dir);
+    if (entry.mount) entry.dir.applyQuaternion(entry.mount);
+    // Fasciculul pornește din planul lentilei (nu din centrul capului sau din bază).
+    entry.lens.copy(entry.object.position).addScaledVector(entry.dir, -LENS_Z * k);
+    // Bugetul de fascicule: corpul rămâne în scenă (lentilă, spot, stare); doar volumul nu se mai randează.
+    beams.set(entry.beamIndex, entry.lens, entry.dir, color, entry.volumetric === false ? 0 : intensity * p.intensity);
+
     tmpMat.copy(entry.object.matrix).multiply(scaleMat.makeScale(k, k, k));
     bodies.setMatrixAt(entry.headIndex, tmpMat);
-    yokeMat.makeRotationY(-pan * DEG).setPosition(entry.object.position);
-    if (!entry.hanging) yokeMat.multiply(flipMat);
+    // yoke = montaj · pan (scenele generate: corpul agățat e întors cu baza în sus)
+    yokeMat.makeTranslation(entry.object.position.x, entry.object.position.y, entry.object.position.z);
+    if (entry.mount) yokeMat.multiply(mountMat.makeRotationFromQuaternion(entry.mount));
+    yokeMat.multiply(mountMat.makeRotationY(-pan * DEG));
+    if (entry.hanging) yokeMat.multiply(flipMat);
     yokes.setMatrixAt(entry.headIndex, yokeMat.multiply(scaleMat.makeScale(k, k, k)));
     const s = p.aperture * 1.15;
     tmpMat.copy(entry.object.matrix).multiply(lensOffset.makeTranslation(0, 0, LENS_Z * k - 0.012)).multiply(scaleMat.makeScale(s, s, 1));
@@ -187,7 +242,8 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
     const spot = entry.spot;
     spot.color.copy(color);
     spot.intensity = intensity * p.surface * surfaceIntensity * SURFACE_BASE;
-    spot.target.position.copy(entry.object.position).addScaledVector(entry.dir, 10);
+    spot.position.copy(entry.lens);
+    spot.target.position.copy(entry.lens).addScaledVector(entry.dir, 10);
     spot.target.updateMatrixWorld();
   }
 
@@ -221,29 +277,31 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
 
   // Luminile pe suprafețe: true = toate, 'budget' = doar corpurile din bugetul de fascicule, false = niciuna.
   // Schimbă numărul de lumini → recompilarea materialelor standard: doar la schimbarea calității, nu în show.
-  let surfaceMode = true;
+  // Bugetul se umple mereu complet (vezi setBeamBudget), deci schimbarea preferinței nu schimbă numărul de lumini.
+  let surfaceMode = bare ? 'budget' : true;
   function setSurfaceLights(mode) {
-    surfaceMode = mode;
+    surfaceMode = bare && mode === true ? 'budget' : mode; // scena dedicată: niciodată câte un SpotLight pe corp
     for (const e of fixtures.values()) {
-      if (e.spot) e.spot.visible = mode === true || (mode === 'budget' && e.volumetric !== false);
+      if (e.spot) e.spot.visible = surfaceMode === true || (surfaceMode === 'budget' && e.volumetric !== false);
     }
   }
 
   // Bugetul de fascicule volumetrice: n = număr maxim (null = toate). Selecție deterministă și simetrică,
-  // calculată o dată (nu pe frame): fiecare grup păstrează întâi o pereche, apoi perechile se împart după
-  // fracțiunea lipsă; în grup se aleg poziții simetrice față de centru, după x.
-  function selectBeams(n) {
-    const lit = [...fixtures.values()].filter((e) => e.profile);
-    if (!(n > 0) || lit.length <= n) return new Set(lit.map((e) => e.id));
+  // calculată o dată (nu pe frame): fiecare zonă păstrează întâi o pereche, apoi perechile se împart după
+  // fracțiunea lipsă; în zonă se aleg poziții simetrice față de centru, după sortKey (x sau unghiul pe inel).
+  // prefer(e) (opțional): corpurile preferate intră primele (ex. grupurile active în secțiunea curentă);
+  // restul bugetului se umple cu celelalte, ca numărul de fascicule și de lumini să rămână constant.
+  function selectFrom(list, n) {
+    if (list.length <= n) return list.map((e) => e.id);
     const groups = new Map();
-    lit.forEach((e, order) => {
-      if (!groups.has(e.group)) groups.set(e.group, []);
-      groups.get(e.group).push({ e, order });
+    list.forEach((e, order) => {
+      if (!groups.has(e.zone)) groups.set(e.zone, []);
+      groups.get(e.zone).push({ e, order });
     });
-    const gs = [...groups.values()].map((list) => ({ list: list.sort((a, b) => a.e.position[0] - b.e.position[0] || a.order - b.order), q: 0 }));
+    const gs = [...groups.values()].map((l) => ({ list: l.sort((a, b) => a.e.sortKey - b.e.sortKey || a.order - b.order), q: 0 }));
     let left = n;
     for (const g of gs) { const k = Math.min(g.list.length, 2, left); g.q = k; left -= k; }
-    // Perechi (simetrie); un corp singur doar ca centru al unui grup cu număr impar de corpuri.
+    // Perechi (simetrie); un corp singur doar ca centru al unei zone cu număr impar de corpuri.
     const missing = (g) => (g.list.length - g.q) / g.list.length;
     while (left > 0) {
       const can = (g) => {
@@ -258,20 +316,32 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
       best.q += add;
       left -= add;
     }
-    const chosen = new Set();
-    for (const { list, q } of gs) {
-      const m = list.length;
-      if (q >= m) { list.forEach(({ e }) => chosen.add(e.id)); continue; }
+    const chosen = [];
+    for (const { list: l, q } of gs) {
+      const m = l.length;
+      if (q >= m) { l.forEach(({ e }) => chosen.push(e.id)); continue; }
       for (let j = 0; j < Math.floor(q / 2); j++) {
         const i = Math.floor(((j + 0.5) * m) / q);
-        chosen.add(list[i].e.id);
-        chosen.add(list[m - 1 - i].e.id);
+        chosen.push(l[i].e.id, l[m - 1 - i].e.id);
       }
-      if (q % 2 === 1) chosen.add(list[(m - 1) >> 1].e.id);
+      if (q % 2 === 1) chosen.push(l[(m - 1) >> 1].e.id);
     }
     return chosen;
   }
-  function setBeamBudget(n) {
+  let budgetN = null;
+  let preferFn = null;
+  function selectBeams(n) {
+    const lit = [...fixtures.values()].filter((e) => e.profile);
+    const cap = Math.min(n > 0 ? n : Infinity, beamCap);
+    if (lit.length <= cap) return new Set(lit.map((e) => e.id));
+    const pref = preferFn ? lit.filter(preferFn) : lit;
+    const chosen = new Set(selectFrom(pref, cap));
+    if (chosen.size < cap) for (const id of selectFrom(lit.filter((e) => !chosen.has(e.id)), cap - chosen.size)) chosen.add(id);
+    return chosen;
+  }
+  function setBeamBudget(n, prefer = preferFn) {
+    budgetN = n;
+    preferFn = prefer;
     const chosen = selectBeams(n);
     for (const e of fixtures.values()) {
       if (!e.profile) continue;
@@ -281,6 +351,8 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
     setSurfaceLights(surfaceMode);
     return chosen.size;
   }
+  // Preferința de buget (null = fără): păstrează n-ul curent. Nu se apelează pe frame, doar la schimbări.
+  const setBeamPreference = (prefer) => setBeamBudget(budgetN, prefer);
 
   // Ecrane: plane cu MeshBasicMaterial, fața spre public. Sunt canale de afișaj, nu corpuri mobile:
   // setScreen moduleză doar nuanța și luminozitatea (material.color înmulțește o eventuală textură,
@@ -403,7 +475,7 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
     if (mergedArea) mergedArea.visible = screenLightMode === 'merged';
   }
 
-  // Stare inițială vizibilă (până pornește cue player-ul).
+  // Stare inițială vizibilă (până pornește cue player-ul). Scena dedicată pornește stinsă.
   for (const entry of fixtures.values()) {
     const initial = {
       beam: { intensity: 0.8, color: palette.primary },
@@ -412,7 +484,7 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
       strobe: { intensity: 0, color: palette.accent },
     }[entry.type] ?? { intensity: 0.8, color: palette.accent };
     entry.baseColor = new THREE.Color(initial.color); // culoarea de bază (fără cue), folosită de cuePlayer
-    setFixture(entry.id, initial);
+    setFixture(entry.id, bare ? { ...initial, intensity: 0 } : initial);
   }
   for (const id of screens.keys()) setScreen(id, { brightness: 0.08 });
 
@@ -420,6 +492,7 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
     scene.remove(root);
     bodies.dispose();
     yokes.dispose();
+    bases.dispose();
     lenses.dispose();
     beams.dispose();
     for (const e of fixtures.values()) if (e.spot) e.spot.dispose();
@@ -439,6 +512,7 @@ export function buildScene(sceneConfig, scene, { maxBeams = MAX_BEAMS, reflectio
     refreshProfiles,
     setSurfaceLights,
     setBeamBudget,
+    setBeamPreference,
     setScreenLights,
     setEnvironment,
     updateScreens,

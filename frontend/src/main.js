@@ -14,6 +14,8 @@ import { VolumetricPass, NO_DEPTH_LAYER } from './scene/VolumetricPass.js';
 import { FloorReflection } from './scene/floorReflection.js';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { buildNightEnvironment } from './scene/environment.js';
+import { setupVenue } from './venue/venue.js';
+import { portalSceneConfig } from './venue/portal/portalRig.js';
 import { createCinematicCamera } from './scene/cinematicCamera.js';
 import { ATMOSPHERE, BEAM_PROFILES, QUALITY_PRESETS, QUALITY_ORDER, qualityFromParams } from './scene/beamProfiles.js';
 import { BEAM_TESTS } from './scene/beamTest.js';
@@ -57,7 +59,7 @@ const CAMERAS = {
 // (?beamtest, ?debug, ?bench) și nu dacă s-a cerut o cameră fixă (?cam). ?cinematic=0|1 forțează.
 const cine = createCinematicCamera();
 let cinematic = params.get('cinematic') === '1' ||
-  (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam'));
+  (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam') && !params.has('venue'));
 function setCinematic(on) {
   cinematic = !!on;
   if (!cinematic) { camera.fov = 50; camera.updateProjectionMatrix(); }
@@ -72,12 +74,17 @@ function setCamera(key) {
   controls.update();
 }
 setCamera(params.get('cam') ?? 1);
-if (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam')) setCinematic(true);
+if (params.get('cinematic') !== '0' && !params.has('beamtest') && !params.has('debug') && !params.has('bench') && !params.has('cam') && !params.has('venue')) setCinematic(true);
 controls.addEventListener('start', () => setCinematic(false)); // utilizatorul trage cu mouse-ul → manual
 
-const atmosphere = { ...ATMOSPHERE, hazeDensity: sceneConfig.haze.density };
+// Scenă dedicată (`?venue=portal`): rig-ul ei (104 corpuri) intră în același motor, ca scenă „bare”
+// (fără podea/structură generată; arhitectura o aduce src/venue). Fasciculele aprinse rămân max 24.
+const venueName = params.get('venue');
+const venueLights = params.get('lights') ?? (params.has('bench') ? 'show' : 'off'); // benchmark-ul pe venue rulează show-ul
+const startConfig = venueName === 'portal' ? portalSceneConfig(sceneConfig.palette) : sceneConfig;
+const atmosphere = { ...ATMOSPHERE, hazeDensity: startConfig.haze.density };
 const floorReflection = new FloorReflection(0.05); // planul = fața deck-ului (podeaua e cu 5 cm mai jos)
-let sceneApi = buildScene(sceneConfig, scene, { maxBeams: beamTest?.maxBeams, reflection: floorReflection });
+let sceneApi = buildScene(startConfig, scene, { maxBeams: beamTest?.maxBeams, reflection: floorReflection, bare: venueName === 'portal' });
 cine.setScene(sceneApi);
 let envMap = buildNightEnvironment(renderer, sceneConfig.palette); // reflexiile metalului (truss, corpuri)
 sceneApi.setEnvironment(envMap.texture); // doar pe metal: podeaua are reflexia ei planară
@@ -144,7 +151,7 @@ Object.assign(window.__hs, { setComplexity, setSafety }); // consolă: __hs.setS
 // 1/EXPORT_FPS în export. Nu e un ceas de show: timpul vine tot din getSongTime().
 const EXPORT_FPS = 30;
 let sampleDt = 1 / 60;
-if (!beamTest) loadShow(mockShowCues);
+if (!beamTest && (!venueName || venueLights === 'show')) loadShow(mockShowCues); // venue: testele de rig nu au show
 // Contractul cu panoul (D5): detail = ShowCues (acceptăm și { showCues }). Ascultat o singură dată.
 window.addEventListener('hs:show', (e) => {
   const d = e.detail;
@@ -178,6 +185,10 @@ Object.assign(window.__hs, { renderer, composer, bloomPass, volumetricPass, came
 
 // hs:scene (detail = sceneConfig): reconstruiește scena și repornește player-ul pe show-ul curent.
 function loadScene(cfg) {
+  if (venueName) {
+    console.warn('hs:scene ignorat: scena dedicată (?venue) rămâne');
+    return false;
+  }
   if (!cfg || !Array.isArray(cfg.fixtures) || !cfg.screens || !cfg.dimensions) {
     console.error('hs:scene: sceneConfig invalid, păstrez scena curentă');
     reportError('scene', 'Scenă invalidă; rămâne scena anterioară.');
@@ -264,9 +275,13 @@ function applyQuality(name) {
   }
   renderer.compile(scene, camera);
   renderer.compile(sceneApi.beams.scene, camera);
+  venue?.applyOverrides({ sceneApi, bloomPass, volumetricPass, floorReflection }); // inspecție: show-ul oprit
   window.__hs.quality = name;
 }
 window.__hs.applyQuality = applyQuality;
+// Scenă dedicată (`?venue=portal`, `&view=ref|front|elevated|threeq|side|rear|portal|wings|truss`): vezi src/venue/.
+const venue = venueName ? setupVenue(venueName, { scene, renderer, camera, controls, lights: venueLights }) : null;
+if (venue) { venue.setView(params.get('view') ?? 'ref'); window.__hs.venue = venue; }
 applyAtmosphere();
 applyQuality(qualityName);
 
@@ -443,7 +458,8 @@ let bench = null;
 if (params.has('bench')) {
   import('./bench/benchmark.js').then(({ createBenchmark }) => {
     bench = createBenchmark({
-      renderer, controls, setCamera, volumetricPass,
+      renderer, controls, volumetricPass,
+      setCamera: venue ? () => venue.setView(params.get('view') ?? 'audience') : setCamera, // venue: cadrul publicului, nu camerele scenei mici
       getSceneApi: () => sceneApi,
       getPlayer: () => player,
       getShow: () => currentShow ?? mockShowCues,
@@ -465,6 +481,19 @@ let prevNow = NaN;
 const drawSize = new THREE.Vector2();
 const reflSize = new THREE.Vector2();
 
+// Rig-ul mare (venue): max 24 de fascicule volumetrice din ~90 de corpuri cu fascicul. Selecția (simetrică, pe
+// zone) preferă grupurile care au cue-uri active acum; se recalculează doar când se schimbă setul de grupuri
+// (la granițele cue-urilor), nu pe frame și nu pe beat, deci fasciculele nu „sar” pe pulsuri.
+const GROUP_BIT = { all: 1, front: 2, back: 4, sides: 8, floor: 16, screens: 0 };
+let venueMask = -1;
+function venueBeamPreference(t) {
+  let mask = 0;
+  for (const c of player.cues) if (c.start <= t && t < c.end && c.effect !== 'blackout') mask |= GROUP_BIT[c.group] ?? 0;
+  if (mask === venueMask) return;
+  venueMask = mask;
+  beamsRendered = sceneApi.setBeamPreference(mask === 0 || mask & 1 ? null : (e) => (GROUP_BIT[e.group] & mask) !== 0);
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   const t = now / 1000; // ceas vizual: doar curgerea haze-ului și paginile de test, NU show-ul
@@ -483,6 +512,7 @@ function frame(now) {
   const labState = lab ? lab.update(sampleDt) : 'idle';
   if (labState === 'expired' || benchState === 'expired') player?.invalidate(); // starea show-ului, imediat
   if (labState !== 'active' && benchState !== 'active') player?.update(songT, { sampleDt }); // înainte de randare
+  if (venue && player) venueBeamPreference(songT);
   testAnimate?.(t, sceneApi);
   sceneApi.updateScreens(songT); // conținutul ecranelor: același timp ca luminile
   sceneApi.beams.update(t, atmosphere);
