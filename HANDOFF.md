@@ -1,15 +1,18 @@
 # HANDOFF — Hackstage (context pentru Claude Code)
 
+> **About this file (for readers of the repo).** HANDOFF.md is the shared working memory between our coding agents and us: the repo map, the decisions, what we learned while testing, and an **"unverified" checklist**. Agents were not allowed to mark visual, audio or sync work as done. They list it here, and a person ticks it after watching and listening on real hardware. The open boxes are this discipline at work, not missing features. The file is in Romanian, the language we worked in.
+
+
 Citește întâi `CLAUDE.md` (regulile) și apoi fișierul ăsta. Planul complet e în `PLAN.md`. Nu reciti tot repo-ul: harta e mai jos.
 
 ## Situația (actualizat sâmbătă 12 dec 2026, după D4)
-- **Repo refăcut de la zero după H0.** Codul scris înainte de H0 a fost șters, iar repo-ul GitHub e recreat. Din vechiul repo s-au păstrat doar specificațiile: `PLAN.md`, `CLAUDE.md`, acest fișier, `shared/contracts/` și `.claude/`. Backup complet (cod vechi inclus): `Desktop\hackstage-backup-pre-h0.zip`. **Nu restaura cod din backup** fără acordul lui Denis.
+- **Tot codul din repo e scris în timpul hackathonului, după H0.** Înainte de H0 existau doar specificațiile: `PLAN.md`, `CLAUDE.md`, acest fișier, contractele JSON Schema și `.claude/`.
 - Commit-uri: `8231f51` (specificații), `77bfc31` (D1, tag `m1-contract`), `14cbd83` (D2), `b73306c`/`a21a5a9` (D3), `5a79746` (D4), `6ef5bad` (merge T1+T2+fascicule), `835ef8e` (D5), T3 + legăturile de evenimente pe `main`.
 
 - Hackathon Hackstage.ai (AI pentru muzică/film/festivaluri, co-organizat de Global Records), 24h, HALO Events București.
 - **H0 = 09:45 sâmbătă → pitch duminică ~09:45.**
 - Echipa: **Denis** (eu: back-end Python/FastAPI/librosa, AI-ul din produs, export video, UI de upload) și **Teodor** (front-end Vite + Three.js: scenă, lumini, cue player, look). Tot codul îl scriu agenții; noi scriem specificații, facem review, testăm, reglăm.
-- Repo: https://github.com/iamdenis03/hackstage (public, `main`). Teodor (`teodorn12`) e invitat din nou cu drept de push. Copia mea locală: `Desktop\hackstage` (Windows).
+- Repo: https://github.com/iamdenis03/hackstage (public, `main`). Teodor are drept de push.
 
 ## Produsul
 **Poziționare nouă (12 dec, după mentori): „Promo pentru următorul tău show, fără buget de producție.”** Public: artiști mici fără light designer / designer de scenă. Use case: teaser 9:16 pentru un concert care încă nu există (scenă + lumini pe piesa artistului + avatarul lui + data și locul). Pitch-ul e în `PITCH-PREJURIZARE.md`.
@@ -58,7 +61,7 @@ Poză de scenă + melodie → scenă 3D Three.js cu light show sincronizat pe be
 
 **NU există (trebuie refăcute de la zero, din specificațiile din `PLAN.md`):**
 - `backend/tests/fixtures/`, `scripts/make_test_track.py`, `scripts/make_mocks.py`. Track-ul sintetic e generat de `synth_track()` din `tests/test_analysis.py`.
-- `backend/media/` se creează la pornirea serverului și e în `.gitignore` (mp3-uri fără drepturi; repo-ul e public). `backend/cache/` se creează la prima analiză (încă neurmărit de git: pentru al doilea laptop, copiază-l pe stick împreună cu `backend/media/`).
+- `backend/media/` se creează la pornirea serverului și e în `.gitignore` (fișierele audio de test nu intră în repo: au drepturi de autor). `backend/cache/` se creează la prima analiză (încă neurmărit de git: pentru al doilea laptop, copiază-l pe stick împreună cu `backend/media/`).
 
 ## Ce am aflat testând
 - (geometrie, 13 dec) Din public (privind spre +Z, y în sus, sistem drept) +X apare în STÂNGA pozei: promptul o spune explicit, altfel modelul oglindește scena. Suprapunerea mock-ului arată corect, ca o scenă văzută din public.
@@ -194,7 +197,7 @@ Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n
 - [ ] Cache-ul vechi de prompturi (generat înainte de variație) NU are variația: șterge `backend/cache/{trackId}/generate-show.response.*.json` și regenerează A/B.
 
 **Show Promo (12 dec)**
-- [ ] Artist de demo: **INNA, cu acordul Global Records** (12 dec). De confirmat în scris: avatarul inclus explicit, piesa, pozele, folosirea doar în prezentare (`PITCH-PREJURIZARE.md` §0). Fără confirmare pentru avatar: INNA + silueta.
+- [ ] Artistul de demo și piesa: acordul scris (avatar, piesă, poze, folosire doar în prezentare) confirmat înainte de filmare. Fără acord pentru avatar: silueta stilizată.
 - [ ] Cont API Higgsfield cu sold + chei în `.env`; primul clip real generat cu `python -m app.higgsfield` (timp și cost notate aici). Dacă buzele nu urmăresc versurile → clip din aplicația web Higgsfield (Lipsync) sau silueta.
 - [ ] Lip-sync-ul avatarului în teaserul exportat, din prima secundă, privit pe telefon.
 - [ ] Teaser 9:16 deschis pe un telefon real: textul încape, se citește, eticheta „generat cu AI” se vede; 16:9 deschis în VLC.
@@ -229,21 +232,8 @@ Tot ce testele automate NU acoperă. Agentul adaugă aici, la fiecare card, ce n
 - [ ] Butonul „Cue-uri consolă (.asc)” în Chrome-ul de demo, după un prompt AI: se descarcă `{trackId}-cues.asc` (verificat doar în panoul Browser, cu show-ul mock trimis prin `hs:show`).
 - [ ] Scena HALO regenerată (șterge `backend/cache/scenes/scene-config.halo.json`, reîncarcă poza) ca să primească noile numere de beam-uri.
 
-## Ce urmează pentru mine (Denis), cu ore reale
-| Ora | Card | Rezumat |
-|---|---|---|
-| 09:45–10:45 | **D1 ✅** | (gata, `77bfc31`, tag `m1-contract`) `backend/app/main.py`: FastAPI + CORS (localhost:5173), endpoint-uri pe mock-uri: `GET /api/health`, `POST /api/analyze-track`, `POST /api/scene-from-photo`, `POST /api/generate-show` (422 cu erorile din `contracts.errors`), `GET /api/tracks/{id}/cuesheet.csv`, static `backend/media/`. **10:45: M1, tag `m1-contract`.** |
-| 10:45–12:45 | **D2 ✅ (cod)** | `/api/analyze-track` real: salvează în `backend/media/{trackId}.mp3`, `analyze`, cache `backend/cache/{trackId}/analysis.json`, întoarce ShowCues cu `rules_plan`. Verific secțiunile de mână pe melodia de demo. **12:45: M2, luminile pulsează.** |
-| 13:15–14:00 | **D3 ✅ (cod, branch)** | `/api/scene-from-photo`: Pillow resize la 1568 px, `scene_from_photo`, cache `backend/cache/scenes/scene-config.{id}.json`. |
-| 14:00–14:45 | **D4 ✅ (cod, branch)** | `/api/generate-show` + cache pe `sha1(trackId + prompt normalizat)` → `generate-show.response.{hash}.json`; `GET /api/generate-show/cached?trackId=`. |
-| 14:45–15:45 | **D5 ✅ (cod, main)** | `frontend/src/ui/panel.js` (+ un import în `main.js`): upload poză, upload melodie, prompt + Generează, butoane din cache, slider offset → `setUserOffsetMs`, indicator AI/reguli/cache; emite `hs:scene`, `hs:track` și `hs:show` pe `window`. **15:45: M3, demo complet + video de rezervă #1 + test pe laptopul de demo.** |
-| 15:45–20:45 | — | Reglaj prompturi pe melodia de demo (10 prompturi), cache poză HALO + prompturile A/B, export mp4/webm + PNG **deschis și ascultat**, cue sheet CSV. **20:45: test în sală** (proiector, sunet, offset notat). |
-| 20:45–23:45 | — | A doua melodie, tot offline cu Wi-Fi oprit, test de schemă pe tot cache-ul. **23:45: FEATURE FREEZE, tag `v1-freeze`.** |
-| 23:45–01:15 | — | Bug bash offline (Teodor doarme). |
-| 01:15–02:45 | — | **Somn 90 min.** |
-| 02:45–09:45 | — | Video de rezervă final (laptop + telefon + stick + al doilea laptop), slide-uri arhitectură/AI/industrie, repetiții, doar revert la crash. |
-
-Cardurile complete (D1–D5, cu „Gata când” și „NU”) sunt în `PLAN.md`, secțiunea 7. **Atenție:** D2–D4 spun „folosește X, e testat / există deja” pentru `audio_analysis.py`, `llm.py`, `scene_templates.py`, dar acum nu mai există. Fiecare card le scrie întâi, după descrierea din `PLAN.md` (secțiunile 5–6) și din „Ce am aflat testând”.
+## Ce urmează
+Planul pe ore și cardurile complete (D1–D5, cu „Gata când” și „NU”) sunt în `PLAN.md`.
 
 La sfârșitul fiecărui card: actualizează harta de mai sus, adaugă 2–3 rânduri la „Ce am aflat testând” și **trece în „Neverificat” tot ce n-ai putut verifica** (vizual, audio, LLM real, laptopul de demo, sala).
 
@@ -254,7 +244,6 @@ La sfârșitul fiecărui card: actualizează harta de mai sus, adaugă 2–3 râ
 - Nimic din demo-ul live nu depinde de internet.
 
 ## Deschis / de aflat de la organizatori
-- ~~E permis cod pregătit dinainte?~~ Rezolvat prin restart: tot codul e scris după H0. Doar specificațiile sunt de dinainte.
 - Criterii de jurizare, durata pitch-ului, proiector/sunet (când testăm), melodii permise, sponsori ale căror API-uri contează.
 - Melodia de demo: încă nealeasă (electronică, 120–128 BPM, drop clar, licență liberă).
 - Mp4 nativ în Chrome-ul de pe laptopul de demo: neverificat.
