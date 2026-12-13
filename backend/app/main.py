@@ -68,10 +68,14 @@ def analyze_track(file: UploadFile = File(...), bpm_hint: float | None = Form(No
         raise HTTPException(415, f"format nesuportat {ext!r}; folosește {', '.join(AUDIO_EXT)}")
     track_id = track_slug(file.filename)
     cached = CACHE / track_id / "analysis.json"
+    audio_path = MEDIA / f"{track_id}{ext}"
     if cached.exists():
+        # Analiza e în cache (și în git), dar media/ nu: pe un server nou (Render) fișierul lipsește → 404 la /media.
+        if not audio_path.exists():
+            with audio_path.open("wb") as out:
+                shutil.copyfileobj(file.file, out)
         return rules_show(json.loads(cached.read_text(encoding="utf-8")))
 
-    audio_path = MEDIA / f"{track_id}{ext}"
     with audio_path.open("wb") as out:
         shutil.copyfileobj(file.file, out)
     try:  # durata din header, fără decodare; dacă nu o poate citi, decide analyze() mai jos
