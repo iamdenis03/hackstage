@@ -1,9 +1,7 @@
-"""ShowPlan → ShowCues: rules_plan (fallback fără LLM), expand (timpii îi pune codul), cue sheet CSV."""
+"""ShowPlan → ShowCues: rules_plan (fallback fără LLM), expand (timpii îi pune codul), export USITT ASCII pentru console."""
 from __future__ import annotations
 
 import copy
-import csv
-import io
 
 DEFAULT_PALETTE = {"primary": "#ff1a1a", "secondary": "#1a1a1a", "accent": "#ffffff"}
 
@@ -167,29 +165,80 @@ def expand(analysis: dict, plan: dict, generator: dict, palette: dict | None = N
 
 def _timecode(t: float) -> str:
     """mm:ss.ff la 30 fps."""
-    frames = int(round(t * 30))
+    frames = int(t * 30 + 0.5)  # rotunjire „jumătate în sus”, ca Math.round din frontend/src/export/cuesheet.js
     m, rest = divmod(frames, 60 * 30)
     s, f = divmod(rest, 30)
     return f"{m:02d}:{s:02d}.{f:02d}"
 
 
-# O coloană pe parametru (goală dacă efectul nu-l are): se sortează / filtrează în Excel, fără text „k=v;k=v”.
-CSV_PARAMS = [k for spec in PARAM_SPEC.values() for k in spec]
-CSV_HEADER = ["timecode_in", "timecode_out", "start_s", "end_s", "section", "group", "effect", "sync", "color",
-              "intensity", *CSV_PARAMS]
+# USITT ASCII 3.0 (sintaxa din „A Guide to ASCII Cues”, Strand Fact Sheet 8, 1992): o linie ≤ 80 caractere,
+# „!” = comentariu, CHAN pune nivelurile (0–100), canalele nelistate merg la 0, FOLLOWON = cue-ul următor pornește
+# după N secunde. Nu știm patch-ul sălii, deci fiecare grup = un canal virtual (1–5), plus un Group cu același nume:
+# light designerul îl repatchează pe aparatele lui. Efectele (pulse/sweep/strobe) nu au echivalent standard:
+# apar doar în TEXT, iar CHAN dă nivelul grupului.
+USITT_CHANNELS = {"front": 1, "back": 2, "sides": 3, "floor": 4, "screens": 5}
+USITT_LINE = 80
 
 
-def _num(v) -> str:
-    return f"{v:g}" if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)
+def _r2(t: float) -> float:
+    """La 0,01 s, „jumătate în sus” (nu round() din Python, care rotunjește la par): identic cu exportul din browser."""
+    return int(t * 100 + 0.5) / 100
 
 
-def cue_sheet_csv(show: dict) -> str:
+def _usitt_state(show: dict, t: float) -> tuple[dict, list[dict]]:
+    """Nivelurile pe canale (0–100) și cue-urile active la momentul t. Blackout-ul stinge grupul lui."""
+    active = [c for c in show["cues"] if c["start"] <= t < c["end"]]
+    levels = {ch: 0 for ch in USITT_CHANNELS.values()}
+    dark = set()
+    for c in active:
+        chans = USITT_CHANNELS.values() if c["group"] == "all" else [USITT_CHANNELS[c["group"]]]
+        for ch in chans:
+            if c["effect"] == "blackout":
+                dark.add(ch)
+            else:
+                levels[ch] = max(levels[ch], int(c["intensity"] * 100 + 0.5))
+    return {ch: (0 if ch in dark else lvl) for ch, lvl in levels.items()}, active
+
+
+def _usitt_text(t: float, section: str, active: list[dict]) -> str:
+    parts = [f'{c["group"]} {c["effect"]} {c["color"]}' for c in sorted(active, key=lambda c: c["group"])]
+    text = f'Text {_timecode(t)} {section} ' + ", ".join(parts) if parts else f'Text {_timecode(t)} {section} dark'
+    return text if len(text) <= USITT_LINE else text[:USITT_LINE - 3] + "..."
+
+
+def usitt_ascii(show: dict) -> str:
+    """ShowCues → fișier USITT ASCII (.asc): un cue la fiecare schimbare, legate cu FOLLOWON.
+    GO pe cue 1 la secunda 0 a melodiei, restul rulează singure. Timpii FOLLOWON vin din timpii absoluți rotunjiți
+    la 0,01 s, deci erorile de rotunjire nu se adună pe durata melodiei."""
     types = {s["id"]: s["type"] for s in show["sections"]}
-    buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\n")
-    w.writerow(CSV_HEADER)
-    for c in sorted(show["cues"], key=lambda c: (c["start"], c["group"])):
-        w.writerow([_timecode(c["start"]), _timecode(c["end"]), f'{c["start"]:.3f}', f'{c["end"]:.3f}',
-                    types.get(c["sectionId"], ""), c["group"], c["effect"], c["sync"], c["color"],
-                    f'{c["intensity"]:.2f}', *(_num(c["params"][k]) if k in c["params"] else "" for k in CSV_PARAMS)])
-    return buf.getvalue()
+    dur = _r2(show["durationSec"])
+    points = sorted({_r2(t) for c in show["cues"] for t in (c["start"], c["end"])} | {0.0})
+    points = [t for t in points if t < dur] + [dur]
+    lines = ["Ident 3:0", "Manufacturer Hackstage", "Console Hackstage", "Clear All",
+             f'! trackId {show["trackId"]}, {int(show["bpm"] * 10 + 0.5) / 10:.1f} BPM, {dur:.2f} s',
+             "! GO pe cue 1 la start; restul ruleaza singure (Followon).",
+             "! Canale virtuale: repatchati-le pe aparatele salii."]
+    for name, ch in USITT_CHANNELS.items():
+        lines += [f"Group {ch}", f"Chan {ch} 100", f"Text {name}"]
+
+    cues, prev_key = [], None
+    for t in points:
+        levels, active = _usitt_state(show, t)
+        key = (tuple(levels.items()), tuple(sorted(c["id"] for c in active)))
+        if key == prev_key:
+            continue  # nimic nu se schimbă (ex. un cue se termină exact când începe unul identic)
+        prev_key = key
+        section = next((types[s["id"]] for s in show["sections"] if s["start"] <= t < s["end"]), "end")
+        cues.append((t, levels, _usitt_text(t, section, active)))
+
+    for n, (t, levels, text) in enumerate(cues, start=1):
+        lines += [f"Cue {n}", "Up 0", "Down 0"]
+        on = [f"{ch} {lvl}" for ch, lvl in levels.items() if lvl > 0]
+        if on:
+            lines.append("Chan " + " ".join(on))
+        lines.append(text)
+        if n < len(cues):
+            lines.append(f"Followon {cues[n][0] - t:.2f}")
+    lines.append("EndData")
+    assert all(len(line) <= USITT_LINE for line in lines)
+    return "\r\n".join(lines) + "\r\n"

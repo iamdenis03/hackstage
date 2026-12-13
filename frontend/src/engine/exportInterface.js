@@ -39,8 +39,14 @@ function applySize(w, h, pixelRatio, updateStyle) {
   }
 }
 
-// 1280×720, pixelRatio 1, bloom ×0,7, ceas fără outputLatency și fără offset.
-export function setExportMode(on) {
+// Formatele de export: 16:9 (implicit) și 9:16 pentru Reels/TikTok (720×1280, pixelRatio 1, ca performanța).
+export const EXPORT_SIZES = {
+  '16:9': { width: EXPORT_W, height: EXPORT_H },
+  '9:16': { width: EXPORT_H, height: EXPORT_W },
+};
+
+// 1280×720 (sau `size`), pixelRatio 1, bloom ×0,7, ceas fără outputLatency și fără offset.
+export function setExportMode(on, size = EXPORT_SIZES['16:9']) {
   on = !!on;
   if (!target || on === exportMode) {
     setExportClock(on);
@@ -49,17 +55,19 @@ export function setExportMode(on) {
   }
   const { renderer, bloomPass } = target;
   if (on) {
-    const size = renderer.getSize(new Vector2());
+    const cur = renderer.getSize(new Vector2());
     saved = {
-      w: size.x,
-      h: size.y,
+      w: cur.x,
+      h: cur.y,
       pixelRatio: renderer.getPixelRatio(),
       bloom: bloomPass ? bloomPass.strength : null,
     };
-    applySize(EXPORT_W, EXPORT_H, 1, false); // canvas-ul rămâne întins pe ecran prin CSS
+    applySize(size.width, size.height, 1, false); // canvas-ul rămâne întins pe ecran prin CSS
+    renderer.domElement.style.objectFit = 'contain'; // 9:16 pe un ecran 16:9: cu benzi, nu turtit
     if (bloomPass) bloomPass.strength = saved.bloom * EXPORT_BLOOM_FACTOR;
   } else if (saved) {
     applySize(saved.w, saved.h, saved.pixelRatio, false);
+    renderer.domElement.style.objectFit = '';
     if (bloomPass && saved.bloom !== null) bloomPass.strength = saved.bloom;
     saved = null;
   }

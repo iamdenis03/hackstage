@@ -113,7 +113,7 @@ def test_endpoint(track, tmp_path, monkeypatch):
     # a doua oară: din cache, fără să recitească fișierul
     monkeypatch.setattr(main.audio_analysis, "analyze", lambda *a: pytest.fail("a recalculat"))
     assert client.post("/api/analyze-track", files={"file": ("test-124.wav", b"x", "audio/wav")}).json() == show
-    assert client.get("/api/tracks/test-124/cuesheet.csv").text.count("\n") == len(show["cues"]) + 1
+    assert client.get("/api/tracks/test-124/cues.asc").text.count("\r\nCue ") > 1
 
 
 def test_endpoint_rejects(tmp_path, monkeypatch):

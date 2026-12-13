@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from app import audio_analysis, contracts, llm
-from app.show_plan import DEFAULT_PALETTE, cue_sheet_csv, expand, rules_plan
+from app.show_plan import DEFAULT_PALETTE, expand, rules_plan, usitt_ascii
 
 ROOT = Path(__file__).resolve().parents[2]
 # HS_MOCKS_DIR doar pentru teste înainte ca mock-urile să ajungă în shared/mocks.
@@ -208,12 +208,12 @@ def scene_get(scene_id: str) -> dict:
                                                                                    "latencyMs": 0}}
 
 
-@app.get("/api/tracks/{track_id}/cuesheet.csv")
-def cuesheet(track_id: str) -> Response:
+@app.get("/api/tracks/{track_id}/cues.asc")
+def cues_usitt(track_id: str) -> Response:
+    """Show-ul din reguli (D2; mock dacă track-ul nu e analizat), în USITT ASCII 3.0 (import pe console, ex. ETC Eos: File > Import)."""
     if not re.fullmatch(r"[a-z0-9-]{1,64}", track_id):
         raise HTTPException(404, "trackId invalid")
-    # D2: show-ul din reguli dacă track-ul e analizat, altfel mock-ul. D4: ultimul show generat.
     cached = CACHE / track_id / "analysis.json"
     show = rules_show(json.loads(cached.read_text(encoding="utf-8"))) if cached.exists() else mock("show-cues")
-    return Response(cue_sheet_csv(show), media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="{track_id}-cuesheet.csv"'})
+    return Response(usitt_ascii(show), media_type="text/plain; charset=us-ascii",
+                    headers={"Content-Disposition": f'attachment; filename="{track_id}-cues.asc"'})

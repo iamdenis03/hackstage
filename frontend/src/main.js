@@ -19,6 +19,7 @@ import { ATMOSPHERE, BEAM_PROFILES, QUALITY_PRESETS, QUALITY_ORDER, qualityFromP
 import { BEAM_TESTS } from './scene/beamTest.js';
 import { createCuePlayer } from './show/cuePlayer.js';
 import { LEVELS } from './show/layers.js';
+import { createPromoLayer, registerPromoLayer } from './promo/promoLayer.js';
 import './ui/panel.js'; // D5: panoul de upload/prompt; emite hs:scene, hs:track, hs:show pe window
 import mockSceneConfig from '../../shared/mocks/scene-config.example.json';
 import mockShowCues from '../../shared/mocks/show-cues.example.json';
@@ -81,7 +82,11 @@ cine.setScene(sceneApi);
 let envMap = buildNightEnvironment(renderer, sceneConfig.palette); // reflexiile metalului (truss, corpuri)
 sceneApi.setEnvironment(envMap.texture); // doar pe metal: podeaua are reflexia ei planară
 beamTest?.apply(sceneApi);
-window.__hs = { sceneApi, atmosphere, setCamera, cinematic: { setManual: (m) => setCinematic(!m), get on() { return cinematic; }, cine } }; // doar pentru debug în consolă
+// Show Promo: avatar + IMAG + text peste video + camera de teaser (src/promo/). Oprit până îl pornește panoul.
+const promo = createPromoLayer({ scene, camera });
+promo.setScene(sceneConfig);
+registerPromoLayer(promo);
+window.__hs = { sceneApi, atmosphere, setCamera, promo, cinematic: { setManual: (m) => setCinematic(!m), get on() { return cinematic; }, cine } }; // doar pentru debug în consolă
 
 // ---- Show: cue player-ul citește DOAR getSongTime(); o instanță pe show, fără buclă proprie ----
 let playbackMode = params.get('mode') === 'strict' ? 'strict' : 'preview';
@@ -188,6 +193,7 @@ function loadScene(cfg) {
   cine.setScene(sceneApi);
   atmosphere.hazeDensity = cfg.haze?.density ?? atmosphere.hazeDensity;
   volumetricPass.setBeams(sceneApi.beams);
+  promo.setScene(cfg);
   applyQuality(qualityName);
   if (currentShow) loadShow(currentShow);
   return true;
@@ -276,8 +282,8 @@ window.addEventListener('resize', () => {
 
 window.addEventListener('keydown', (e) => {
   if (e.target.closest?.('input, textarea, .lil-gui')) return;
-  if (CAMERAS[e.key]) setCamera(e.key);
-  if (e.key === 'c' || e.key === 'C') setCinematic(true); // înapoi la camera cinematică
+  if (CAMERAS[e.key]) { promo.setCameraOn(false); setCamera(e.key); }
+  if (e.key === 'c' || e.key === 'C') { promo.setCameraOn(false); setCinematic(true); } // înapoi la camera cinematică
   // P (și Q, compatibilitate): HIGH → MEDIUM → LOW → HIGH, cu un indicator scurt.
   if (e.key === 'p' || e.key === 'P' || e.key === 'q' || e.key === 'Q') {
     if (bench?.running) return; // benchmark-ul controlează calitatea
@@ -469,8 +475,10 @@ function frame(now) {
     sampleDt += (d - sampleDt) * 0.05;
   }
   prevNow = now;
-  if (cinematicActive()) controls.target.copy(cine.update(songT, camera)); // același timp ca luminile
+  if (promo.isCameraOn()) { /* camera de teaser e o funcție de songTime */ }
+  else if (cinematicActive()) controls.target.copy(cine.update(songT, camera)); // același timp ca luminile
   else controls.update();
+  promo.update(songT, { playing: isPlaying() });
   const benchState = bench ? bench.update(sampleDt) : 'idle';
   const labState = lab ? lab.update(sampleDt) : 'idle';
   if (labState === 'expired' || benchState === 'expired') player?.invalidate(); // starea show-ului, imediat
@@ -483,6 +491,7 @@ function frame(now) {
   bench?.beforeRender();
   floorReflection.render(renderer, scene, camera); // înainte de scenă: podeaua citește textura în același cadru
   composer.render();
+  promo.renderOverlay(renderer, songT); // textul peste imagine, înainte de captura PNG
   bench?.afterRender(now);
   afterRender();
 

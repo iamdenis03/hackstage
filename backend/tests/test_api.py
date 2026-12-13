@@ -47,9 +47,10 @@ def test_generate_show_422():
     assert r.status_code == 422 and len(r.json()["errors"]) >= 2
 
 
-def test_cuesheet():
-    r = client.get("/api/tracks/test-124/cuesheet.csv")
-    assert r.status_code == 200 and r.text.startswith("timecode_in,")
+def test_cues_asc():
+    r = client.get("/api/tracks/test-124/cues.asc")
+    assert r.status_code == 200 and r.text.startswith("Ident 3:0")
+    assert client.get("/api/tracks/test-124/cuesheet.csv").status_code == 404  # CSV-ul a fost scos
 
 
 def test_cors():

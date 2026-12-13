@@ -11,7 +11,7 @@ import {
   getCanvas, getAudioContext, getAudioOutputNode, setExportMode, capturePngAfterRender,
   startPlayback, stopPlayback, onPlaybackEnded,
 } from '../engine/exportInterface.js';
-import { getTrackDuration, getPlaybackPosition, isPlaying } from '../engine/audioEngine.js';
+import { getTrackDuration, getPlaybackPosition, isPlaying, seekTo } from '../engine/audioEngine.js';
 
 export const EXPORT_FPS = 30; // = EXPORT_FPS din main.js (integrarea strobe-ului)
 export const MIN_EXPORT_BYTES = 50 * 1024;
@@ -56,16 +56,20 @@ export function downloadBlob(blob, filename) {
 }
 
 /**
- * Înregistrează melodia de la 0 până la final (sau `durationSec`) și descarcă fișierul.
- * @param {{trackId: string, durationSec?: number, onProgress?: (sec: number, total: number) => void}} opts
+ * Înregistrează melodia de la `startSec` (implicit 0) până la final (sau `durationSec`) și descarcă fișierul.
+ * Show Promo: `startSec` + `durationSec` = segmentul teaserului, `size` = EXPORT_SIZES['9:16'] pentru Reels/TikTok.
+ * @param {{trackId: string, startSec?: number, durationSec?: number, size?: {width: number, height: number},
+ *   filename?: string, onProgress?: (sec: number, total: number) => void}} opts
  * @returns {Promise<{filename: string, mimeType: string, bytes: number, recordedSec: number, trackSec: number}>}
  *   Respinge cu Error (mesaj în română) la eroare sau anulare (`err.cancelled = true`).
  */
-export async function exportVideo({ trackId, durationSec, onProgress } = {}) {
+export async function exportVideo({ trackId, startSec = 0, durationSec, size, filename: baseName, onProgress } = {}) {
   if (active) throw new Error('un export rulează deja');
   const trackSec = getTrackDuration();
   if (!trackSec) throw new Error('nicio melodie încărcată (apasă Play o dată sau urcă o melodie)');
-  const total = durationSec > 0 ? Math.min(durationSec, trackSec) : trackSec;
+  const from = Math.max(0, Math.min(Number(startSec) || 0, trackSec - 1));
+  const left = trackSec - from;
+  const total = durationSec > 0 ? Math.min(durationSec, left) : left; // secunde înregistrate
   const mimeType = pickMimeType();
   if (!mimeType) throw new Error('browserul nu are MediaRecorder pentru mp4/webm (folosește Chrome)');
 
@@ -110,7 +114,8 @@ export async function exportVideo({ trackId, durationSec, onProgress } = {}) {
 
   try {
     stopPlayback();
-    setExportMode(true);
+    await seekTo(from); // în pauză: doar mută poziția, ca primele cadre (înainte de melodie) să fie pe segment
+    setExportMode(true, size);
     await guard(nextFrame()); // primul cadru randat la 1280×720 înainte de captură
     await guard(nextFrame());
 
@@ -142,13 +147,13 @@ export async function exportVideo({ trackId, durationSec, onProgress } = {}) {
       let started = false;
       const tick = () => {
         rafId = requestAnimationFrame(tick);
-        const pos = Math.min(getPlaybackPosition(), total);
+        const pos = Math.min(Math.max(0, getPlaybackPosition() - from), total); // secunde din segment
         if (started && !isPlaying() && !finished) {
           // stopPlayback din altă parte (ex. hs:track a încărcat altă melodie, Play/Pauză)
-          if (pos < total - 0.25) finish(new Error(`redarea s-a oprit la ${pos.toFixed(1)} s (altă melodie sau Pauză?)`));
+          if (pos < total - 0.25) finish(new Error(`redarea s-a oprit la ${(from + pos).toFixed(1)} s (altă melodie sau Pauză?)`));
         }
         if (isPlaying()) started = true;
-        if (started && total < trackSec && pos >= total) finish();
+        if (started && from + total < trackSec && pos >= total) finish();
         onProgress?.(pos, total);
       };
       rafId = requestAnimationFrame(tick);
@@ -161,7 +166,7 @@ export async function exportVideo({ trackId, durationSec, onProgress } = {}) {
     recorder.start(1000);
     if (recorder.state !== 'recording') throw new Error(`MediaRecorder nu a pornit (state = ${recorder.state})`);
     const recStart = ctx.currentTime;
-    await guard(startPlayback(0));
+    await guard(startPlayback(from));
 
     await result;
 
@@ -176,7 +181,7 @@ export async function exportVideo({ trackId, durationSec, onProgress } = {}) {
     if (blob.size < MIN_EXPORT_BYTES) {
       throw new Error(`fișierul exportat are doar ${(blob.size / 1024).toFixed(1)} KB (sub 50 KB): probabil gol`);
     }
-    const filename = `${safeName(trackId)}.${extFor(blob.type || mimeType)}`;
+    const filename = `${safeName(baseName || trackId)}.${extFor(blob.type || mimeType)}`;
     downloadBlob(blob, filename);
     return { filename, mimeType: blob.type || mimeType, bytes: blob.size, recordedSec, trackSec };
   } finally {

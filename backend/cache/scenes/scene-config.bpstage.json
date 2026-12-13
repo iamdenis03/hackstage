@@ -1,0 +1,414 @@
+{
+ "version": "1.0",
+ "sceneId": "bpstage",
+ "stageType": "festival-main",
+ "dimensions": {
+  "width": 36,
+  "depth": 18,
+  "height": 16
+ },
+ "screens": {
+  "layout": "center-sides",
+  "items": [
+   {
+    "id": "scr-center",
+    "role": "center",
+    "position": [
+     0,
+     8.0,
+     17
+    ],
+    "size": [
+     15.84,
+     8.96
+    ]
+   },
+   {
+    "id": "scr-left",
+    "role": "side-left",
+    "position": [
+     -15.12,
+     7.2,
+     15
+    ],
+    "size": [
+     6.0,
+     8.0
+    ]
+   },
+   {
+    "id": "scr-right",
+    "role": "side-right",
+    "position": [
+     15.12,
+     7.2,
+     15
+    ],
+    "size": [
+     6.0,
+     8.0
+    ]
+   }
+  ]
+ },
+ "palette": {
+  "primary": "#22ff3c",
+  "secondary": "#a21fd6",
+  "accent": "#ff3fb4"
+ },
+ "fixtures": [
+  {
+   "id": "fx-front-0",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    -14.4,
+    1.5,
+    1.0
+   ],
+   "pan": -50.0,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-1",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    -11.78,
+    1.5,
+    1.0
+   ],
+   "pan": -40.9,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-2",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    -9.16,
+    1.5,
+    1.0
+   ],
+   "pan": -31.81,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-3",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    -6.55,
+    1.5,
+    1.0
+   ],
+   "pan": -22.74,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-4",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    -3.93,
+    1.5,
+    1.0
+   ],
+   "pan": -13.65,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-5",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    -1.31,
+    1.5,
+    1.0
+   ],
+   "pan": -4.55,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-6",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    1.31,
+    1.5,
+    1.0
+   ],
+   "pan": 4.55,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-7",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    3.93,
+    1.5,
+    1.0
+   ],
+   "pan": 13.65,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-8",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    6.55,
+    1.5,
+    1.0
+   ],
+   "pan": 22.74,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-9",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    9.16,
+    1.5,
+    1.0
+   ],
+   "pan": 31.81,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-10",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    11.78,
+    1.5,
+    1.0
+   ],
+   "pan": 40.9,
+   "tilt": 50
+  },
+  {
+   "id": "fx-front-11",
+   "type": "beam",
+   "group": "front",
+   "position": [
+    14.4,
+    1.5,
+    1.0
+   ],
+   "pan": 50.0,
+   "tilt": 50
+  },
+  {
+   "id": "fx-back-0",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    -14.4,
+    15.0,
+    16
+   ],
+   "pan": 60.0,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-1",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    -11.78,
+    15.0,
+    16
+   ],
+   "pan": 49.08,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-2",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    -9.16,
+    15.0,
+    16
+   ],
+   "pan": 38.17,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-3",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    -6.55,
+    15.0,
+    16
+   ],
+   "pan": 27.29,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-4",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    -3.93,
+    15.0,
+    16
+   ],
+   "pan": 16.38,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-5",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    -1.31,
+    15.0,
+    16
+   ],
+   "pan": 5.46,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-6",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    1.31,
+    15.0,
+    16
+   ],
+   "pan": -5.46,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-7",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    3.93,
+    15.0,
+    16
+   ],
+   "pan": -16.38,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-8",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    6.55,
+    15.0,
+    16
+   ],
+   "pan": -27.29,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-9",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    9.16,
+    15.0,
+    16
+   ],
+   "pan": -38.17,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-10",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    11.78,
+    15.0,
+    16
+   ],
+   "pan": -49.08,
+   "tilt": 55
+  },
+  {
+   "id": "fx-back-11",
+   "type": "beam",
+   "group": "back",
+   "position": [
+    14.4,
+    15.0,
+    16
+   ],
+   "pan": -60.0,
+   "tilt": 55
+  },
+  {
+   "id": "fx-side-0",
+   "type": "wash",
+   "group": "sides",
+   "position": [
+    -17.0,
+    8.0,
+    9.0
+   ],
+   "pan": 90,
+   "tilt": -10
+  },
+  {
+   "id": "fx-side-1",
+   "type": "wash",
+   "group": "sides",
+   "position": [
+    17.0,
+    8.0,
+    9.0
+   ],
+   "pan": -90,
+   "tilt": -10
+  },
+  {
+   "id": "fx-strobe-0",
+   "type": "strobe",
+   "group": "floor",
+   "position": [
+    -7.92,
+    0.2,
+    2
+   ],
+   "pan": 0,
+   "tilt": 10
+  },
+  {
+   "id": "fx-strobe-1",
+   "type": "strobe",
+   "group": "floor",
+   "position": [
+    7.92,
+    0.2,
+    2
+   ],
+   "pan": 0,
+   "tilt": 10
+  }
+ ],
+ "haze": {
+  "density": 0.4
+ },
+ "source": {
+  "kind": "photo",
+  "templateId": "festival-main",
+  "photoClassification": {
+   "stageType": "festival-main",
+   "screenLayout": "center-sides",
+   "lightDensity": "high",
+   "palette": {
+    "primary": "#22ff3c",
+    "secondary": "#a21fd6",
+    "accent": "#ff3fb4"
+   }
+  }
+ }
+}

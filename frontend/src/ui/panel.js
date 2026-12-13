@@ -3,14 +3,15 @@
 //   'hs:scene' {detail: sceneConfig}
 //   'hs:track' {detail: {trackId, audioUrl}}   — înainte de primul 'hs:show' pentru melodia nouă
 //   'hs:show'  {detail: showCues}
-// Secțiunea Export (D6): video (export/recorder.js) + captură PNG; cue sheet CSV din show-ul curent (D7).
+// Secțiunea Export (D6): video (export/recorder.js) + captură PNG; cue-uri pentru console (USITT ASCII .asc) din show-ul curent.
 // Ascultă 'hs:error' {detail: {source: 'track' | 'scene' | 'show', message}} (emis de main.js) și îl afișează.
 // Se montează singur la import (`import './ui/panel.js'` în main.js).
 // Demo fără dialog de fișiere: ?track=<trackId>&scene=<sceneId> încarcă melodia și scena din cache-ul backend-ului.
 // Tasta U ascunde / arată panoul (pentru peretele LED).
 import { setUserOffsetMs, getUserOffsetMs, getTrackDuration } from '../engine/audioEngine.js';
 import { exportVideo, exportPng, cancelExport, pickMimeType, downloadBlob } from '../export/recorder.js';
-import { cueSheetCsv } from '../export/cuesheet.js';
+import { usittAscii } from '../export/cuesheet.js';
+import { createPromoSection } from '../promo/promoPanel.js';
 
 const API = (import.meta.env.VITE_API_BASE || 'http://localhost:8000').replace(/\/+$/, '');
 const DEFAULT_SCENE_ID = 'halo-demo'; // sceneId-ul mock-ului; backend-ul cade pe paleta implicită dacă nu are scena
@@ -64,6 +65,11 @@ const CSS = `
 #hs-panel .hs-levels { display: flex; gap: 4px; }
 #hs-panel .hs-levels button { flex: 1; text-align: center; }
 #hs-panel .hs-levels button.on { background: #5b3df5; border-color: #5b3df5; color: #fff; }
+#hs-panel input[type=text], #hs-panel input[type=date], #hs-panel input[type=number], #hs-panel select {
+  font: inherit; background: #11141b; color: inherit; border: 1px solid #2a2f3a; border-radius: 4px; padding: 4px 6px; }
+#hs-panel input[type=number] { width: 90px; }
+#hs-panel .hs-check { font-weight: 400; display: flex; gap: 6px; align-items: center; }
+#hs-panel .hs-promo { border-top: 1px solid #2a2f3a; padding-top: 10px; }
 `;
 
 function el(tag, attrs = {}, ...children) {
@@ -120,7 +126,7 @@ function mountPanel() {
   const exportBtn = el('button', { type: 'button' }, 'Exportă video');
   const cancelBtn = el('button', { type: 'button', hidden: '' }, 'Anulează exportul');
   const pngBtn = el('button', { type: 'button' }, 'Captură PNG');
-  const csvBtn = el('button', { type: 'button' }, 'Cue sheet CSV');
+  const ascBtn = el('button', { type: 'button', title: 'USITT ASCII 3.0, se importă pe console (ex. ETC Eos)' }, 'Cue-uri consolă (.asc)');
   const exportStatus = el('div', { class: 'hs-status' });
   const hideBtn = el('button', { type: 'button', title: 'Ascunde panoul (tasta U)' }, 'Ascunde · U');
   // Complexitatea luminilor: show-ul complet e Intens; nivelurile mai mici doar opresc straturi. Instantaneu, fără
@@ -152,7 +158,7 @@ function mountPanel() {
       el('div', { class: 'hs-row' }, el('label', {}, 'Generat de'), badge),
       metaLine),
     el('section', {}, el('label', {}, 'Complexitate lumini'), el('div', { class: 'hs-levels' }, ...levelBtns)),
-    el('section', {}, el('label', {}, 'Export'), exportBtn, cancelBtn, pngBtn, csvBtn, exportStatus),
+    el('section', {}, el('label', {}, 'Export'), exportBtn, cancelBtn, pngBtn, ascBtn, exportStatus),
   );
   document.body.append(panel);
 
@@ -193,8 +199,10 @@ function mountPanel() {
     const hasTrack = !!state.trackId || getTrackDuration() > 0;
     exportBtn.disabled = state.exporting || state.busy || state.generating || !hasTrack; // un show nou ar schimba exportul din mers
     cancelBtn.hidden = !state.exporting;
-    csvBtn.disabled = !state.show;
+    ascBtn.disabled = !state.show;
+    promoSection?.refresh();
   }
+  let promoSection = null; // Show Promo, montată mai jos (după Export)
 
   // --- 1. Poza ---
   photoInput.addEventListener('change', async () => {
@@ -377,31 +385,53 @@ function mountPanel() {
   window.addEventListener('keydown', blockKeys, true);
   const playBtn = document.getElementById('play');
 
-  exportBtn.addEventListener('click', async () => {
+  // Un singur drum de export: video întreg (butonul de aici) sau teaser (Show Promo: segment + format).
+  async function runExport(opts, statusNode) {
     if (state.exporting) return;
     state.exporting = true;
     state.busy = true;
     if (playBtn) playBtn.disabled = true;
     refreshButtons();
     const mime = pickMimeType();
-    setStatus(exportStatus, `pornesc exportul (${mime ?? 'fără MediaRecorder'})…`);
+    setStatus(statusNode, `pornesc exportul (${mime ?? 'fără MediaRecorder'})…`);
     try {
       const r = await exportVideo({
         trackId: state.trackId ?? DEFAULT_TRACK_ID,
-        onProgress: (sec, total) => setStatus(exportStatus, `înregistrez ${fmt(sec)} / ${fmt(total)} · nu schimba tab-ul`),
+        ...opts,
+        onProgress: (sec, total) => setStatus(statusNode, `înregistrez ${fmt(sec)} / ${fmt(total)} · nu schimba tab-ul`),
       });
-      setStatus(exportStatus, `salvat „${r.filename}” · ${(r.bytes / 1048576).toFixed(1)} MB · ${r.recordedSec.toFixed(1)} s înregistrate / melodia ${r.trackSec.toFixed(1)} s`);
+      setStatus(statusNode, `salvat „${r.filename}” · ${(r.bytes / 1048576).toFixed(1)} MB · ${r.recordedSec.toFixed(1)} s înregistrate`);
     } catch (err) {
       console.error('export', err);
-      setStatus(exportStatus, err.cancelled ? 'export anulat' : `export eșuat: ${err.message}`, !err.cancelled);
+      setStatus(statusNode, err.cancelled ? 'export anulat' : `export eșuat: ${err.message}`, !err.cancelled);
     } finally {
       state.exporting = false;
       state.busy = false;
       if (playBtn) playBtn.disabled = false;
       refreshButtons();
     }
-  });
+  }
+  exportBtn.addEventListener('click', () => runExport({}, exportStatus));
   cancelBtn.addEventListener('click', () => cancelExport());
+
+  // --- Show Promo: artist + dată + loc + stil + avatar → teaser 9:16 / 16:9 (src/promo/) ---
+  promoSection = createPromoSection({
+    el,
+    setStatus,
+    generate: (prompt) => {
+      promoBox(prompt);
+      return generate(prompt);
+    },
+    getShow: () => state.show,
+    exportTeaser: (opts, node) => runExport(opts, node),
+    isBusy: () => state.busy || state.exporting || state.generating || !state.trackId,
+  });
+  panel.append(promoSection.node);
+  // Promptul presetului apare în caseta de prompt: se vede ce i-a cerut aplicația AI-ului.
+  function promoBox(prompt) {
+    promptBox.value = prompt;
+    promptCount.textContent = `${prompt.length}/300`;
+  }
 
   pngBtn.addEventListener('click', async () => {
     try {
@@ -417,15 +447,17 @@ function mountPanel() {
     if (Array.isArray(e.detail?.cues)) state.show = e.detail;
     refreshButtons();
   });
-  csvBtn.addEventListener('click', () => {
+  ascBtn.addEventListener('click', () => {
     if (!state.show) return;
     try {
-      const name = `${state.show.trackId ?? state.trackId ?? DEFAULT_TRACK_ID}-cuesheet.csv`;
-      downloadBlob(new Blob([cueSheetCsv(state.show)], { type: 'text/csv' }), name);
+      const name = `${state.show.trackId ?? state.trackId ?? DEFAULT_TRACK_ID}-cues.asc`;
+      const text = usittAscii(state.show);
+      downloadBlob(new Blob([text], { type: 'text/plain' }), name);
       const gen = GENERATOR_LABEL[state.show.generator?.kind] ?? state.show.generator?.kind ?? '?';
-      setStatus(exportStatus, `cue sheet salvat „${name}” · ${state.show.cues.length} cue-uri · ${gen}`);
+      const n = (text.match(/\r\nCue /g) ?? []).length;
+      setStatus(exportStatus, `cue-uri salvate „${name}” · ${n} cue-uri de consolă · ${gen}`);
     } catch (err) {
-      setStatus(exportStatus, `cue sheet eșuat: ${err.message}`, true);
+      setStatus(exportStatus, `export .asc eșuat: ${err.message}`, true);
     }
   });
 
