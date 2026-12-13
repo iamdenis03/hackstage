@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from app import audio_analysis, contracts, llm
+from app import audio_analysis, contracts, geometry, llm
 from app.show_plan import DEFAULT_PALETTE, expand, rules_plan, usitt_ascii
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -92,11 +92,60 @@ def analyze_track(file: UploadFile = File(...), bpm_hint: float | None = Form(No
     return rules_show(analysis)
 
 
+SCENE_MODES = ("preset", "geometry")
+
+
+def geometry_paths(scene_id: str) -> tuple[Path, Path]:
+    """(scene-geometry.{id}.json, folderul cu suprapunerile overlay-{n}.png)."""
+    return CACHE / "scenes" / f"scene-geometry.{scene_id}.json", CACHE / "scenes" / scene_id
+
+
+def overlay_urls(scene_id: str, n: int) -> list[str]:
+    return [f"/api/scenes/{scene_id}/overlay/{i}.png" for i in range(n)]
+
+
+def cached_geometry(scene_id: str, t0: float) -> dict | None:
+    path, _ = geometry_paths(scene_id)
+    if not path.exists():
+        return None
+    resp = json.loads(path.read_text(encoding="utf-8"))
+    resp["meta"] = {**resp["meta"], "generator": "cache", "attempts": 0,
+                    "latencyMs": int((time.perf_counter() - t0) * 1000)}
+    return resp
+
+
+def _scene_geometry(scene_id: str, data: bytes, content_type: str | None, t0: float) -> dict:
+    hit = cached_geometry(scene_id, t0)
+    if hit:
+        return hit
+    try:
+        scene, geo, meta, overlays = geometry.scene_geometry(scene_id, data, content_type)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    errs = contracts.errors("scene-config", scene) + (contracts.errors("stage-geometry", geo) if geo else [])
+    if errs:  # nu ar trebui: geometry valida deja
+        raise HTTPException(500, f"scena de geometrie invalidă: {errs}")
+    log.info("scene %s (geometry): %s", scene_id, meta)
+    if geo is None:  # fallback pe preset: nu se salvează
+        return {"sceneConfig": scene, "meta": meta}
+    path, folder = geometry_paths(scene_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    for i, png in enumerate(overlays):
+        (folder / f"overlay-{i}.png").write_bytes(png)
+    resp = {"sceneConfig": scene, "geometry": geo, "meta": {**meta, "overlays": overlay_urls(scene_id, len(overlays))}}
+    path.write_text(json.dumps(resp, indent=1), encoding="utf-8")
+    return resp
+
+
 @app.post("/api/scene-from-photo")
-def scene_from_photo(file: UploadFile = File(...)) -> dict:
+def scene_from_photo(file: UploadFile = File(...), mode: str = Form("preset")) -> dict:
     # def (nu async): apelul LLM e blocant, FastAPI îl rulează în threadpool.
     t0 = time.perf_counter()
+    if mode not in SCENE_MODES:
+        raise HTTPException(422, f"mode invalid {mode!r}: preset sau geometry")
     scene_id = track_slug(file.filename)
+    if mode == "geometry":
+        return _scene_geometry(scene_id, file.file.read(), file.content_type, t0)
     cached = CACHE / "scenes" / f"scene-config.{scene_id}.json"
     if cached.exists():
         return {"sceneConfig": json.loads(cached.read_text(encoding="utf-8")),
@@ -137,6 +186,9 @@ def scene_palette(scene_id: str) -> dict:
     path = CACHE / "scenes" / f"scene-config.{scene_id}.json"
     if path.exists():
         return json.loads(path.read_text(encoding="utf-8"))["palette"]
+    geo, _ = geometry_paths(scene_id)
+    if geo.exists():  # scenă încărcată doar în modul geometrie
+        return json.loads(geo.read_text(encoding="utf-8"))["sceneConfig"]["palette"]
     return DEFAULT_PALETTE  # scenă necunoscută: fără eroare
 
 
@@ -197,15 +249,31 @@ def track_show(track_id: str) -> dict:
 
 
 @app.get("/api/scenes/{scene_id}")
-def scene_get(scene_id: str) -> dict:
-    """Scenă clasificată deja (în cache), fără upload. Pentru ?scene=<id>."""
-    if not re.fullmatch(r"[a-z0-9-]{1,64}", scene_id):
-        raise HTTPException(422, "sceneId invalid")
+def scene_get(scene_id: str, mode: str = "preset") -> dict:
+    """Scenă clasificată deja (în cache), fără upload. Pentru ?scene=<id> (și ?mode=geometry)."""
+    if not re.fullmatch(r"[a-z0-9-]{1,64}", scene_id) or mode not in SCENE_MODES:
+        raise HTTPException(422, "sceneId sau mode invalid")
+    if mode == "geometry":
+        hit = cached_geometry(scene_id, time.perf_counter())
+        if hit is None:
+            raise HTTPException(404, f"scena {scene_id!r} nu are geometrie în cache: urc-o o dată cu mode=geometry")
+        return hit
     cached = CACHE / "scenes" / f"scene-config.{scene_id}.json"
     if not cached.exists():
         raise HTTPException(404, f"scena {scene_id!r} nu e în cache: urc-o o dată din panou")
     return {"sceneConfig": json.loads(cached.read_text(encoding="utf-8")), "meta": {"generator": "cache", "attempts": 0,
                                                                                    "latencyMs": 0}}
+
+
+@app.get("/api/scenes/{scene_id}/overlay/{n}.png")
+def scene_overlay(scene_id: str, n: int) -> Response:
+    """Suprapunerea n (0 = detectarea, apoi câte una pe corectură) din cache-ul modului geometrie."""
+    if not re.fullmatch(r"[a-z0-9-]{1,64}", scene_id) or not 0 <= n <= 9:
+        raise HTTPException(404, "suprapunere inexistentă")
+    path = geometry_paths(scene_id)[1] / f"overlay-{n}.png"
+    if not path.exists():
+        raise HTTPException(404, "suprapunere inexistentă")
+    return Response(path.read_bytes(), media_type="image/png")
 
 
 @app.get("/api/tracks/{track_id}/cues.asc")

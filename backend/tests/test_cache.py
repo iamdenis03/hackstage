@@ -108,6 +108,19 @@ def test_scenes_valid():
     _fail(problems)
 
 
+def test_geometry_scenes_valid():
+    """Modul geometrie: sceneConfig + geometry valide, sceneId = numele fișierului, suprapunerile există."""
+    scenes = CACHE / "scenes"
+    bad = []
+    for path in sorted(scenes.glob("scene-geometry.*.json")) if scenes.exists() else []:
+        scene_id = path.name[len("scene-geometry."):-len(".json")]
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        errs = contracts.errors("scene-config", doc["sceneConfig"]) + contracts.errors("stage-geometry", doc["geometry"])
+        if errs or doc["sceneConfig"]["sceneId"] != scene_id or not (scenes / scene_id / "overlay-0.png").exists():
+            bad.append((path.name, errs[:3]))
+    assert bad == []
+
+
 def test_llm_budget_readable():
     path = CACHE / "llm-budget.json"
     if not path.exists():
