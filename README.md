@@ -64,8 +64,9 @@ Useful URL options:
 | `/?quality=high\|medium\|low` | render quality; `P` cycles it at runtime |
 | `/?safe=1` | photosensitivity-safe mode (≤ 3 flashes/s) |
 | `/?bench` | benchmark HIGH / MEDIUM / LOW on your GPU |
+| `/?intro=0` | skip the Next Stage intro animation (also skipped with `?bench`, `?beamtest`, `?debug`, and by any click/key) |
 
-Keys: **Space** play/pause · **U** hide panel · **C** cinematic camera · **1–4** fixed cameras · **H** HUD.
+Keys: **Space** play/pause (uses the camera preset picked next to Play) · **R** restart · **← / →** seek · **C** cinematic camera · **1–4** fixed cameras · **, . /** sync offset −/+/reset · **E** export window · **U** hide the interface · **P** render quality · **H** HUD · **M** strict/preview cue mode. The same list is under the gear icon (top right).
 
 ## How the AI works (and why it doesn't break)
 
