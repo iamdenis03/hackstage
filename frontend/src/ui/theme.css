@@ -86,7 +86,7 @@ body.ns-ui-hidden .ns-ui { opacity: 0 !important; pointer-events: none !importan
   color: var(--ns-white-70); font-size: 12px; font-weight: 600;
 }
 .ns-seg button:hover:not(:disabled) { color: var(--ns-white); }
-.ns-seg button.is-on { background: var(--ns-white); color: var(--ns-black); }
+.ns-seg button.is-on, .ns-seg button.is-on:hover:not(:disabled) { background: var(--ns-white); color: var(--ns-black); }
 
 /* meniu derulant ancorat */
 .ns-menu {
@@ -96,14 +96,14 @@ body.ns-ui-hidden .ns-ui { opacity: 0 !important; pointer-events: none !importan
   transition: opacity 0.15s ease, transform 0.15s var(--ns-ease);
 }
 .ns-menu.is-open { opacity: 1; transform: none; pointer-events: auto; }
-.ns-menu button {
+.ns-menu > button {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
   min-height: 38px; padding: 0 12px; border-radius: 12px; border: 0;
   background: transparent; color: var(--ns-white); font-size: 13px; font-weight: 600;
 }
-.ns-menu button:hover:not(:disabled) { background: var(--ns-line); }
-.ns-menu button.is-on { color: var(--ns-lime); }
-.ns-menu button .ns-menu-sub { margin-left: auto; color: var(--ns-white-45); font-size: 11px; }
+.ns-menu > button:hover:not(:disabled) { background: var(--ns-line); }
+.ns-menu > button.is-on { color: var(--ns-lime); }
+.ns-menu > button .ns-menu-sub { margin-left: auto; color: var(--ns-white-45); font-size: 11px; }
 .ns-menu-title { padding: 8px 12px 4px; }
 
 .ns-status { min-height: 16px; font-size: 12px; color: var(--ns-white-70); }

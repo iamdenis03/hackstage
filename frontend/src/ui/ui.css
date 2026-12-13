@@ -104,7 +104,7 @@
 .ns-dock .ns-menu.is-open { transform: none; }
 .ns-attach-menu { left: 0; }
 .ns-saved-menu { right: 0; width: min(460px, 100%); max-height: 50vh; overflow-y: auto; }
-.ns-saved-menu button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 38px; }
+.ns-saved-menu > button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 38px; }
 .ns-saved-menu .ns-rules-btn { border: 1px dashed var(--ns-line); color: var(--ns-white-70); }
 
 @media (max-width: 1100px) { :root { --ns-side: 24px; } }
@@ -186,3 +186,29 @@
   color: var(--ns-white); font-size: 13px; font-weight: 600;
 }
 .ns-pane--promo button:hover:not(:disabled) { background: var(--ns-line); }
+
+/* ---- setări (popover sub rotiță) ---- */
+.ns-topright .ns-settings { top: calc(100% + 10px); right: 0; width: 340px; padding: 20px; gap: 18px; border-radius: 24px; }
+.ns-settings-kw { margin: 0; font-size: 22px; line-height: 1.4; }
+.ns-set { display: flex; flex-direction: column; gap: 10px; }
+.ns-set-head { display: flex; align-items: center; justify-content: space-between; }
+.ns-set-value { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ns-set .ns-muted { margin: 0; line-height: 1.45; }
+.ns-set-line { display: flex; align-items: center; gap: 10px; }
+.ns-btn--sm { min-height: 30px; padding: 0 12px; font-size: 12px; }
+.ns-btn kbd, .ns-keys dt {
+  font: 800 11px var(--ns-font); letter-spacing: var(--ns-ms-ls); padding: 2px 7px; border-radius: 6px;
+  border: 1px solid var(--ns-line); color: var(--ns-white-70); background: var(--ns-black);
+}
+.ns-range { flex: 1; height: 24px; margin: 0; accent-color: var(--ns-lime); background: transparent; -webkit-appearance: none; appearance: none; }
+.ns-range::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: var(--ns-line); }
+.ns-range::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7px; border-radius: 99px; background: var(--ns-lime); border: 3px solid var(--ns-black); }
+.ns-range::-moz-range-track { height: 4px; border-radius: 4px; background: var(--ns-line); }
+.ns-range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 99px; background: var(--ns-lime); border: 3px solid var(--ns-black); }
+.ns-keys summary { cursor: pointer; list-style: none; }
+.ns-keys summary::-webkit-details-marker { display: none; }
+.ns-keys summary::after { content: ' +'; }
+.ns-keys[open] summary::after { content: ' −'; }
+.ns-keys dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; margin: 12px 0 0; align-items: center; }
+.ns-keys dt { justify-self: start; }
+.ns-keys dd { margin: 0; font-size: 12px; color: var(--ns-white-70); }

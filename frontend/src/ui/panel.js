@@ -152,35 +152,56 @@ function mountPanel() {
   const dock = h('div', { class: 'ns-dock ns-ui' },
     h('div', { class: 'ns-dock-meta' }, badge, metaLine, genStatus),
     attachMenu, cachedList, bar);
-  const offsetSlider = el('input', { type: 'range', min: '-150', max: '150', step: '5' });
-  const offsetValue = el('span', { class: 'hs-muted' });
-  const hideBtn = el('button', { type: 'button', title: 'Ascunde panoul (tasta U)' }, 'Ascunde · U');
+  // --- Setări (rotița din dreapta sus): offset, complexitate, calitate, interfață, taste ---
+  const offsetSlider = h('input', { type: 'range', min: '-150', max: '150', step: '5', class: 'ns-range', 'aria-label': 'Offset sincronizare (ms)' });
+  const offsetValue = h('b', { class: 'ns-set-value' });
+  const offsetReset = h('button', { type: 'button', class: 'ns-btn ns-btn--sm', title: 'Înapoi la 0 ms (tasta /)' }, '0');
   // Complexitatea luminilor: show-ul complet e Intens; nivelurile mai mici doar opresc straturi. Instantaneu, fără
   // regenerare; rămâne activ și în timpul exportului (se aplică imediat). main.js ascultă hs:complexity.
   const LEVEL_LABELS = [['simplu', 'Simplu'], ['mediu', 'Mediu'], ['intens', 'Intens']];
   const urlLevel = new URLSearchParams(location.search).get('complexity');
   let level = LEVEL_LABELS.some(([v]) => v === urlLevel) ? urlLevel : 'intens';
-  const levelBtns = LEVEL_LABELS.map(([value, label]) => el('button', { type: 'button', 'data-level': value }, label));
-  const markLevel = () => levelBtns.forEach((b) => b.classList.toggle('on', b.dataset.level === level));
+  const levelSeg = h('div', { class: 'ns-seg', role: 'radiogroup', 'aria-label': 'Complexitate lumini' });
+  const levelBtns = LEVEL_LABELS.map(([value, label]) => h('button', { type: 'button', role: 'radio', 'data-level': value }, label));
+  levelSeg.append(...levelBtns);
+  const markLevel = () => levelBtns.forEach((b) => b.classList.toggle('is-on', b.dataset.level === level));
   levelBtns.forEach((b) => b.addEventListener('click', () => {
     level = b.dataset.level;
     markLevel();
     emit('hs:complexity', { level });
   }));
   markLevel();
+  // Calitatea grafică (aceleași presetări ca tasta P): main.js ascultă hs:quality {name}.
+  const QUALITY = [['high', 'Înaltă'], ['medium', 'Medie'], ['low', 'Rapidă']];
+  const qualitySeg = h('div', { class: 'ns-seg', role: 'radiogroup', 'aria-label': 'Calitate grafică' });
+  const qualityBtns = QUALITY.map(([v, label]) => h('button', { type: 'button', role: 'radio', 'data-q': v, onclick: () => { emit('hs:quality', { name: v }); markQuality(v); } }, label));
+  qualitySeg.append(...qualityBtns);
+  const markQuality = (v = window.__hs?.quality) => qualityBtns.forEach((b) => b.classList.toggle('is-on', b.dataset.q === v));
+  const uiBtn = h('button', { type: 'button', class: 'ns-btn ns-btn--block', onclick: () => { settings.close(); togglePanel(); } }, 'Ascunde interfața', h('kbd', {}, 'U'));
+  const KEYS = [['Spațiu', 'play / pauză'], ['R', 'de la început'], ['← →', '±2 s'], ['C', 'camera cinematică'], ['1–4', 'unghiuri fixe'],
+    [', . /', 'offset −10 / +10 / 0 ms'], ['E', 'export'], ['U', 'ascunde interfața'], ['P', 'calitate'], ['H', 'HUD tehnic']];
+  const setRow = (label, value, ...controls) => h('div', { class: 'ns-set' },
+    h('div', { class: 'ns-set-head' }, h('p', { class: 'ns-label' }, label), value), ...controls);
+  const settingsBtn = h('button', { type: 'button', class: 'ns-icon-btn', title: 'Setări', 'aria-label': 'Setări' }, icon('gear'));
+  const settingsPanel = h('div', { class: 'ns-menu ns-glass ns-settings', role: 'dialog', 'aria-label': 'Setări' },
+    h('p', { class: 'ns-keyword ns-settings-kw' }, 'Setari'),
+    setRow('Offset sincronizare', offsetValue, h('div', { class: 'ns-set-line' }, offsetSlider, offsetReset),
+      h('p', { class: 'ns-muted' }, 'Reglează pe boxele sălii: luminile mai devreme (−) sau mai târziu (+).')),
+    setRow('Complexitate lumini', null, levelSeg),
+    setRow('Calitate grafică', null, qualitySeg),
+    uiBtn,
+    h('details', { class: 'ns-keys' }, h('summary', { class: 'ns-label' }, 'Taste'),
+      h('dl', {}, ...KEYS.flatMap(([k, d]) => [h('dt', {}, k), h('dd', {}, d)]))));
+  const settings = popover(settingsBtn, settingsPanel, { onOpen: () => markQuality() });
 
   const panel = el('aside', { id: 'hs-panel' },
-    el('div', { class: 'hs-head' }, el('h2', {}, 'Hackstage'), hideBtn),
+    el('div', { class: 'hs-head' }, el('h2', {}, 'Hackstage')),
     el('section', {}, el('label', {}, '1. Poza scenei'), photoInput, photoStatus),
     el('section', {}, el('label', {}, '2. Melodia'), trackInput, trackStatus),
-    el('section', {},
-      el('div', { class: 'hs-row' }, el('label', {}, 'Offset sincronizare'), offsetValue),
-      offsetSlider),
-    el('section', {}, el('label', {}, 'Complexitate lumini'), el('div', { class: 'hs-levels' }, ...levelBtns)),
   );
   panel.classList.add('ns-ui');
   const toastEl = h('div', { class: 'ns-toast ns-glass ns-ui', role: 'status', 'aria-live': 'polite', hidden: true });
-  const topRight = h('div', { class: 'ns-topright ns-ui' });
+  const topRight = h('div', { class: 'ns-topright ns-ui' }, settingsBtn, settingsPanel);
   document.body.append(panel, buildBrand(), buildTransport(), topRight, toastEl, dock);
   // Mesaj scurt în dreapta sus (rezultatul exportului, al capturii…). Ascunderea întârziată e UI, nu timing de show.
   let toastTimer = 0;
@@ -410,6 +431,7 @@ function mountPanel() {
     setUserOffsetMs(Number(offsetSlider.value));
     syncOffset();
   });
+  offsetReset.addEventListener('click', () => { setUserOffsetMs(0); syncOffset(); });
   // Tastele , . / din main.js schimbă offset-ul direct în audioEngine: keyup vine după keydown-ul lor.
   window.addEventListener('keyup', (e) => {
     if (e.key === ',' || e.key === '.' || e.key === '/') syncOffset();
@@ -497,7 +519,7 @@ function mountPanel() {
     onPng: () => exportPngNow(),
     onAsc: () => exportAscNow(),
   });
-  topRight.append(exportUi.button);
+  topRight.prepend(exportUi.button);
   document.body.append(exportUi.overlay);
   window.addEventListener('keydown', (e) => { // E = fereastra de export
     if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -546,7 +568,6 @@ function mountPanel() {
 
   // --- 7. Ascunde panoul (U sau butonul din antet): scena pe tot ecranul pe peretele LED ---
   const togglePanel = () => { document.body.classList.toggle('ns-ui-hidden'); };
-  hideBtn.addEventListener('click', togglePanel);
   window.addEventListener('keydown', (e) => {
     if (e.target.closest?.('input, textarea, .lil-gui') || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'u' || e.key === 'U') togglePanel();

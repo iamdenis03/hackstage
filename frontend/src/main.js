@@ -295,6 +295,12 @@ function applyQuality(name) {
   window.__hs.quality = name;
 }
 window.__hs.applyQuality = applyQuality;
+// Setările din interfață (hs:quality {name}): aceeași schimbare ca tasta P, cu indicatorul scurt.
+window.addEventListener('hs:quality', (e) => {
+  if (bench?.running || !QUALITY_PRESETS[e.detail?.name]) return;
+  applyQuality(e.detail.name);
+  showQualityToast();
+});
 // Scenă dedicată (`?venue=portal`, `&view=ref|front|elevated|threeq|side|rear|portal|wings|truss`): vezi src/venue/.
 const venue = venueName ? setupVenue(venueName, { scene, renderer, camera, controls, lights: venueLights }) : null;
 if (venue) { venue.setView(params.get('view') ?? 'ref'); window.__hs.venue = venue; }
@@ -344,9 +350,9 @@ window.addEventListener('keydown', (e) => {
 // Indicator de calitate: apare doar la schimbarea manuală, dispare după 1,5 s (UI, nu timing de show).
 const toastEl = document.createElement('div');
 Object.assign(toastEl.style, {
-  position: 'fixed', top: '14px', left: '50%', transform: 'translateX(-50%)', zIndex: 30, pointerEvents: 'none',
-  font: '600 13px/1 ui-monospace, monospace', letterSpacing: '0.08em', color: '#e8ebf2', background: 'rgba(10,12,18,0.82)',
-  padding: '8px 14px', borderRadius: '4px', opacity: 0, transition: 'opacity 0.25s',
+  position: 'fixed', left: '50%', transform: 'translateX(-50%)', zIndex: 30, pointerEvents: 'none',
+  font: "600 12px/1 'Montserrat', Arial, sans-serif", letterSpacing: '0.04em', color: '#F7F7F5', background: 'rgba(20,20,21,0.86)',
+  border: '1px solid #2A2A2B', padding: '10px 16px', borderRadius: '99px', opacity: 0, transition: 'opacity 0.25s', top: '76px',
 });
 document.body.appendChild(toastEl);
 let toastTimer = 0;
