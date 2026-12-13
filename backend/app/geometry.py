@@ -6,6 +6,7 @@ Coordonate ca în scene-config: metri, y în sus, origine = centrul marginii din
 """
 from __future__ import annotations
 
+import json
 import math
 from functools import lru_cache
 
@@ -187,3 +188,141 @@ def derive_scene(scene_id: str, doc: dict) -> dict:
 
 def to_geometry(doc: dict) -> dict:
     return {"version": "1.0", "camera": doc["camera"], "pieces": doc["pieces"]}
+
+
+# ---------------------------------------------------------------- bucla: detectare → suprapunere → corectură
+import base64  # noqa: E402
+import logging  # noqa: E402
+import os  # noqa: E402
+import time  # noqa: E402
+
+from app import llm, overlay  # noqa: E402
+from app.scene_templates import build_scene  # noqa: E402
+
+log = logging.getLogger("hackstage.geometry")
+GEOM_ITER = int(os.environ.get("HS_GEOM_ITER", "2"))
+GEOM_TOTAL_S = float(os.environ.get("HS_GEOM_TOTAL_S", "75"))
+GEOM_CALL_S = 40.0
+MIN_LEFT_S = 6.0
+MAX_TOKENS = 8192
+
+_FORMAT = """Reply with exactly one JSON object and nothing else:
+{"camera": {"position": [x,y,z], "target": [x,y,z], "fovDeg": number},
+ "pieces": [{"id": "pc-1", "kind": ..., ...}, ...],
+ "fixtureRows": [{"from": [x,y,z], "to": [x,y,z], "count": 1-12, "type": "beam"|"wash"|"strobe", "group": "front"|"back"|"floor"|"sides"}],
+ "screens": {"layout": "single-center"|"center-sides"|"led-wall", "items": [{"id": "scr-center", "role": "center"|"side-left"|"side-right"|"wall", "position": [x,y,z], "size": [width, height]}]},
+ "palette": {"primary": "#rrggbb", "secondary": "#rrggbb", "accent": "#rrggbb"},
+ "stageType": "club-small"|"stage-medium"|"festival-main"}
+
+Coordinates: meters, y up, origin = center of the FRONT EDGE of the main stage at floor level; the audience is at -Z, the stage extends to +Z. Seen from the audience, +X is on the LEFT of the photo.
+
+Piece kinds (ids "pc-1", "pc-2", ...; at most 60 pieces):
+- "deck": solid box (main stage, riser, level, catwalk, DJ riser). position = center of its BOTTOM face, size = [width X, height Y, depth Z], optional rotY (degrees around Y). The main stage is a deck with position y = 0.
+- "ramp": box whose top slopes up from local -Z (low) to local +Z (high). Same position/size/rotY as deck.
+- "stairs": like ramp but in 0.2 m steps.
+- "truss": straight box truss (~0.4 m) between "from" and "to".
+- "truss-arc": truss arc between "from" and "to", its middle raised by "rise" meters.
+- "tower": ground-support tower, position = bottom center, size = [side, height, side].
+- "roof": flat roof, position = center of its TOP face, size = [width, thickness, depth].
+- "line-array": hanging speaker column, position = bottom center, size = [width, height, depth].
+fixtureRows: rows of moving heads / washes / strobes as seen in the photo; hung rows are above y = 2. Beams: at most 24 in total.
+screens: LED screens (1-5 items). palette: colors of the stage LIGHTING (bright, saturated primary).
+
+Reference sizes: a person is 1.75 m tall; a moving head is ~0.6 m; truss is 0.3-0.5 m wide; a standard stage deck is 1 x 2 m; a step is 0.2 m.
+Every piece must rest on something: the floor, a deck, a tower or a truss. Nothing below y = 0.
+camera = where the photo was taken from (usually in the audience, z < 0), target = the point it looks at, fovDeg = vertical field of view."""
+
+GEOMETRY_SYSTEM = ("You reconstruct the 3D geometry of a concert stage from one photo, for a 3D light-show generator. "
+                   "Estimate positions and sizes as well as you can; they will be drawn over the photo and corrected.\n\n"
+                   + _FORMAT)
+REFINE_SYSTEM = ("You correct a 3D reconstruction of a concert stage. You get the original photo, then the same photo "
+                 "darkened with the current reconstruction drawn over it from the estimated camera: decks/ramps/stairs "
+                 "white, truss yellow, towers/roof/line arrays orange, screens cyan, fixture rows magenta (dots = "
+                 "fixtures), each labeled with its id. Then the current JSON.\n"
+                 "Compare piece by piece and fix positions, sizes, the camera and missing or extra pieces so the "
+                 "drawing lines up with the photo. Add \"status\": \"ok\" if the drawing already lines up well "
+                 "(then return the JSON unchanged), otherwise \"status\": \"adjusted\".\n\n" + _FORMAT)
+
+
+def _img(data: bytes, media_type: str) -> dict:
+    return {"type": "image", "source": {"type": "base64", "media_type": media_type,
+                                        "data": base64.standard_b64encode(data).decode("ascii")}}
+
+
+def _detect(client, model: str, img: bytes, media_type: str) -> tuple[dict, int]:
+    messages = [{"role": "user", "content": [_img(img, media_type), {"type": "text", "text": "Reconstruct this stage."}]}]
+    failure = None
+    for attempt in (1, 2):
+        try:
+            text = llm._call(client, model, messages, system=GEOMETRY_SYSTEM, max_tokens=MAX_TOKENS, timeout=GEOM_CALL_S)
+        except llm.LLMFailure as f:
+            f.attempts = attempt
+            raise
+        try:
+            doc = llm.parse_json(text)
+        except ValueError as e:
+            failure, errs = llm.LLMFailure("invalid_json", str(e)), [f"<root>: invalid JSON ({e})"]
+        else:
+            if isinstance(doc, dict):
+                doc.pop("status", None)  # câmpul corecturii; tolerat și la detectare
+            errs = detection_errors(doc)
+            if not errs:
+                return doc, attempt
+            failure = llm.LLMFailure("schema_invalid", "; ".join(errs))
+        failure.attempts = attempt
+        log.warning("geometry detect attempt %d invalid: %s", attempt, errs)
+        messages += [{"role": "assistant", "content": text or "(empty)"},
+                     {"role": "user", "content": "Your reply was not valid. Errors:\n- " + "\n- ".join(errs)
+                      + "\nReply again with only the corrected JSON object."}]
+    raise failure
+
+
+def _refine(client, model: str, img: bytes, media_type: str, ov: bytes, doc: dict, timeout: float) -> tuple[dict, str]:
+    """→ (detecție nouă validă, status). ValueError / LLMFailure dacă răspunsul nu e folosibil."""
+    messages = [{"role": "user", "content": [_img(img, media_type), _img(ov, "image/png"),
+                                             {"type": "text", "text": json.dumps(doc)}]}]
+    new = llm.parse_json(llm._call(client, model, messages, system=REFINE_SYSTEM, max_tokens=MAX_TOKENS,
+                                   timeout=timeout))
+    status = new.pop("status", "adjusted") if isinstance(new, dict) else "adjusted"
+    errs = detection_errors(new)
+    if errs:
+        raise ValueError("; ".join(errs))
+    return new, status
+
+
+def scene_geometry(scene_id: str, image_bytes: bytes, media_type: str | None = None):
+    """→ (sceneConfig, geometry | None, meta, overlays PNG). Mereu un sceneConfig valid (preset la fallback)."""
+    t0 = time.perf_counter()
+    img, media_type = llm.prepare_image(image_bytes)
+
+    def ms() -> int:
+        return int((time.perf_counter() - t0) * 1000)
+
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return build_scene(scene_id), None, {"generator": "rules", "mode": "geometry", "attempts": 0,
+                                             "latencyMs": ms(), "fallbackReason": "no_api_key"}, []
+    model = os.environ.get("LLM_MODEL_VISION", "claude-sonnet-5-5")
+    client = llm._client()
+    try:
+        doc, attempts = _detect(client, model, img, media_type)
+    except llm.LLMFailure as f:
+        return build_scene(scene_id), None, {"generator": "rules", "mode": "geometry",
+                                             "attempts": getattr(f, "attempts", 1), "latencyMs": ms(),
+                                             "model": model, "fallbackReason": f.reason}, []
+    overlays, status, iterations = [overlay.draw_overlay(img, doc)], "adjusted", 0
+    for _ in range(GEOM_ITER):
+        left = GEOM_TOTAL_S - (time.perf_counter() - t0)
+        if left < MIN_LEFT_S:
+            break
+        try:
+            doc, status = _refine(client, model, img, media_type, overlays[-1], doc, min(GEOM_CALL_S, left))
+        except (ValueError, llm.LLMFailure) as e:  # rămâne ultima geometrie validă
+            log.warning("geometry refine %d: %s", iterations + 1, e)
+            break
+        iterations += 1
+        overlays.append(overlay.draw_overlay(img, doc))
+        if status == "ok":
+            break
+    meta = {"generator": "llm", "mode": "geometry", "attempts": attempts, "iterations": iterations,
+            "status": status, "latencyMs": ms(), "model": model}
+    return derive_scene(scene_id, doc), to_geometry(doc), meta, overlays

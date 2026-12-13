@@ -46,3 +46,52 @@ def test_camera_must_face_stage():
 @pytest.mark.parametrize("bad", [{}, {**DET, "pieces": []}, {**DET, "extra": 1}])
 def test_schema_errors(bad):
     assert geometry.detection_errors(bad)
+
+
+# ---------------------------------------------------------------- bucla (Task 4), client fals
+import json  # noqa: E402
+
+from app.scene_templates import build_scene  # noqa: E402
+from geometry_data import png  # noqa: E402
+from test_scene import fake  # noqa: E402,F401  (fixture)
+
+
+def test_geometry_ok_stops_on_ok(fake):
+    client = fake(json.dumps(DET), json.dumps({**DET, "status": "ok"}))
+    sc, geo, meta, ov = geometry.scene_geometry("x", png(400, 300))
+    assert meta["generator"] == "llm" and meta["iterations"] == 1 and len(ov) == 2
+    assert contracts.errors("stage-geometry", geo) == [] and len(client.calls) == 2
+    assert contracts.errors("scene-config", sc) == []
+
+
+def test_loop_bounded_when_never_ok(fake, monkeypatch):  # Review Focus 2
+    monkeypatch.setattr(geometry, "GEOM_ITER", 2)
+    client = fake(*[json.dumps({**DET, "status": "adjusted"})] * 3)
+    _, _, meta, ov = geometry.scene_geometry("x", png())
+    assert meta["iterations"] == 2 and len(client.calls) == 3 and len(ov) == 3
+
+
+def test_invalid_refine_keeps_previous(fake):
+    fake(json.dumps(DET), "nu e json")
+    _, geo, meta, _ = geometry.scene_geometry("x", png())
+    assert geo == geometry.to_geometry(DET) and meta["generator"] == "llm"
+
+
+def test_dark_photo_falls_back_to_preset(fake):  # Review Focus 1
+    bad = json.dumps({**DET, "pieces": [RISER_AT_Y_1]})
+    fake(bad, bad)
+    sc, geo, meta, ov = geometry.scene_geometry("x", png())
+    assert geo is None and ov == [] and meta["fallbackReason"] == "schema_invalid" and sc == build_scene("x")
+
+
+def test_no_key(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    sc, geo, meta, _ = geometry.scene_geometry("x", png())
+    assert geo is None and meta["fallbackReason"] == "no_api_key" and sc == build_scene("x")
+
+
+def test_time_cap_skips_refine(fake, monkeypatch):
+    monkeypatch.setattr(geometry, "GEOM_TOTAL_S", 0.0)
+    client = fake(json.dumps(DET))
+    _, _, meta, _ = geometry.scene_geometry("x", png())
+    assert meta["iterations"] == 0 and len(client.calls) == 1
